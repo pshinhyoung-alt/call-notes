@@ -299,7 +299,7 @@ export function addResult(it) {
       const { summarizeTranscript } = await import("./ai-client.js");
       const r = await summarizeTranscript({ apiKey: s.apiKey, model: s.model, kind: it.kind, who: it.who, base: it.base, text: ta.value, maskNumbers: s.mask });
       const cost = r.usd == null ? "" : `, 약 $${r.usd.toFixed(3)}`;
-      await finishApply(r.ai, ` (AI: ${r.model}, 입력 ${r.usage.input_tokens.toLocaleString()}·출력 ${r.usage.output_tokens.toLocaleString()}토큰${cost})`);
+      await finishApply({ ...r.ai, meta: { model: r.model, usd: r.usd, inTok: r.usage.input_tokens, outTok: r.usage.output_tokens } }, ` (AI: ${r.model}, 입력 ${r.usage.input_tokens.toLocaleString()}·출력 ${r.usage.output_tokens.toLocaleString()}토큰${cost})`);
     } catch (err) {
       msg.textContent = `AI 정리에 실패했습니다: ${err.message} — 아래의 AI 앱 방식으로도 정리할 수 있습니다.`;
     } finally { aiBusy = false; btn.disabled = false; }

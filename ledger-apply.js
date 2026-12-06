@@ -19,10 +19,18 @@ export async function saveToLedger({ file, kind, base, duration, ai }) {
   if (old) {
     for (const k of ["name", "phone", "memo", ...AI_FIELDS]) rec[k] = old[k] || rec[k] || "";
     rec.createdAt = old.createdAt;
+    if (old.ai) rec.ai = old.ai; // 이전 AI 사용 기록(횟수·비용)을 보존한다
     // 대장에서 날짜·시각을 직접 고친 기록은 그 값을 지킨다
     if (old.dateFrom === "edited") Object.assign(rec, { date: old.date, time: old.time, dateFrom: "edited" });
   }
   for (const k of AI_FIELDS) if (ai[k]) rec[k] = ai[k];
+  if (ai.meta) { // 앱이 직접 AI를 부른 경우: 사용한 모델·토큰·대략의 비용을 누적해 둔다
+    const prev = rec.ai || { runs: 0, usd: 0, inTok: 0, outTok: 0 };
+    rec.ai = {
+      model: ai.meta.model, runs: prev.runs + 1, usd: prev.usd + (ai.meta.usd || 0),
+      inTok: prev.inTok + (ai.meta.inTok || 0), outTok: prev.outTok + (ai.meta.outTok || 0), at: Date.now(),
+    };
+  }
   if (!rec.name && ai.person) rec.name = ai.person;
   if (!rec.phone && ai.phone) rec.phone = ai.phone;
   if (ai.memo && !(rec.memo || "").includes(ai.memo)) rec.memo = [rec.memo, ai.memo].filter(Boolean).join("\n");

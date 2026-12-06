@@ -103,6 +103,9 @@ await ev("document.getElementById('tabLedgerBtn').click()");
 await sleep(600);
 const rec = await ev("(() => { const c = [...document.querySelectorAll('#ledgerList .card')].find((x) => x.textContent.includes('계약서 확인 일정 협의')); return c && { todo: c.querySelector('[data-k=todo]').value, cat: c.querySelector('[data-k=category]').value, memo: c.querySelector('[data-k=memo]').value }; })()");
 check("대장에 요약·할 일·분류·메모 저장", !!rec && rec.todo.includes("견적서 보내기") && rec.cat === "계약" && rec.memo.includes("금액이 불확실"), JSON.stringify(rec));
+const aiLine = await ev("(() => { const c = [...document.querySelectorAll('#ledgerList .card')].find((x) => x.textContent.includes('계약서 확인 일정 협의')); return c && c.querySelector('.aimeta').textContent; })()");
+check("대장 카드에 AI 사용 기록(모델·토큰·비용)", !!aiLine && aiLine.includes("AI 정리 1회") && aiLine.includes("claude-opus-5-5") && aiLine.includes("$0.014"), aiLine);
+check("대장 위쪽에 AI 비용 합계", (await ev("document.getElementById('countLabel').textContent")).includes("AI 비용 합계 약 $0.014"), await ev("document.getElementById('countLabel').textContent"));
 await ev("document.getElementById('tabConvertBtn').click()");
 
 // ===== 4. 오류 처리 =====

@@ -141,7 +141,9 @@ $("q").addEventListener("input", renderList);
 
 function renderList() {
   const list = visible();
-  $("countLabel").textContent = list.length === records.length ? `${records.length}건` : `${list.length} / ${records.length}건`;
+  const aiTotal = records.reduce((n, r) => n + (r.ai?.usd || 0), 0); // 이 앱이 AI에 쓴 대략의 비용 합계(화면 표시용 추정치)
+  $("countLabel").textContent = (list.length === records.length ? `${records.length}건` : `${list.length} / ${records.length}건`) +
+    (aiTotal > 0 ? ` · AI 비용 합계 약 $${aiTotal.toFixed(3)}` : "");
   $("storeWarn").hidden = store.persistent;
   if (!list.length) {
     $("ledgerList").innerHTML = `<div class="muted" style="margin:8px 0">${records.length ? "검색 결과가 없습니다." : "아직 기록이 없습니다. 위에서 통화 파일을 골라 추가하세요."}</div>`;
@@ -158,6 +160,7 @@ function recordCard(r) {
     <div class="rec-head"></div>
     <div class="muted sub1"></div>
     <div class="headline"></div>
+    <div class="muted aimeta"></div>
     <details>
       <summary>상세 보기 · 수정</summary>
       <div class="grid2">
@@ -183,6 +186,7 @@ function recordCard(r) {
   el.querySelector(".rec-head").textContent = `${r.date}(${weekdayLabel(r.date)}) ${r.time} · ${fmtDuration(r.durationSec) || "길이 미상"}`;
   el.querySelector(".sub1").textContent = `${r.kind === "call" ? "통화" : "일반 녹음"} · ${who}${r.category ? " · " + r.category : ""}`;
   el.querySelector(".headline").textContent = r.headline || "";
+  if (r.ai) el.querySelector(".aimeta").textContent = `AI 정리 ${r.ai.runs}회 · ${r.ai.model} · 입력 ${r.ai.inTok.toLocaleString()}·출력 ${r.ai.outTok.toLocaleString()}토큰 · 약 $${r.ai.usd.toFixed(3)}`;
   el.querySelectorAll("[data-k]").forEach((i) => { i.value = r[i.dataset.k] ?? ""; });
   el.querySelector(".save").addEventListener("click", async () => {
     const next = { ...r };
