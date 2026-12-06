@@ -72,6 +72,25 @@
       <div class="row"><button id="addBtn" type="button" hidden>선택한 통화를 대장에 추가</button></div>
     </div>
 
+    <details class="card" id="manualCard">
+      <summary><strong>녹음 없이 직접 추가</strong></summary>
+      <div class="muted">통화를 녹음하지 않았을 때, 통화 중이나 직후에 메모해 두세요. 파일이나 변환이 필요 없습니다.</div>
+      <div class="grid2">
+        <div><label>날짜</label><input id="mDate" type="date" /></div>
+        <div><label>시작시각</label><input id="mTime" type="time" /></div>
+        <div><label>상대방 이름</label><input id="mName" type="text" /></div>
+        <div><label>전화번호</label><input id="mPhone" type="text" inputmode="tel" /></div>
+        <div><label>통화 시간(분)</label><input id="mMin" type="number" min="0" step="1" inputmode="numeric" /></div>
+        <div><label>분류</label><input id="mCat" type="text" placeholder="예: 업무, 병원, 계약" /></div>
+      </div>
+      <label>한 줄 요약</label><input id="mHead" type="text" />
+      <label>핵심 내용</label><textarea id="mSum" style="min-height:90px"></textarea>
+      <label>할 일</label><textarea id="mTodo" style="min-height:60px"></textarea>
+      <label>일정</label><textarea id="mSch" style="min-height:50px"></textarea>
+      <div class="row"><button id="mAdd" type="button">대장에 추가</button></div>
+      <div id="mMsg" class="muted"></div>
+    </details>
+
     <h2>대장 <span id="countLabel" class="muted"></span></h2>
     <div id="storeWarn" class="warnbox" hidden>이 브라우저는 저장소를 쓸 수 없어 <b>이번 접속 동안만</b> 기록이 유지됩니다. 닫기 전에 엑셀이나 백업 파일로 내보내세요.</div>
     <input id="q" type="text" placeholder="검색 (이름, 번호, 요약, 날짜 …)" />
@@ -94,6 +113,33 @@
       </div>
       <div id="contactsMsg" class="muted"></div>
     </div>
+
+    <details class="card" id="sheetsCard">
+      <summary><strong>구글 시트로 보내기 (선택)</strong></summary>
+      <div class="warnbox">이 기능을 쓰면 대장의 <b>이름·전화번호·요약이 내 구글 계정(내 시트)으로 전송</b>됩니다. 설정하지 않으면 아무것도 전송되지 않으며, 아래 "보내기"를 직접 누를 때만 보냅니다.</div>
+      <ol class="muted" style="padding-left:1.2em;margin:6px 0">
+        <li>(PC 권장) 새 구글 시트를 만듭니다. <b>sheets.new</b></li>
+        <li>아래 <b>"토큰 만들기"</b> → <b>"스크립트 코드 복사"</b>를 누릅니다.</li>
+        <li>시트에서 <b>확장 프로그램 → Apps Script</b>를 열고, 기존 코드를 지운 뒤 붙여 넣고 저장합니다.</li>
+        <li><b>배포 → 새 배포 → 유형: 웹 앱</b>, 실행 사용자 <b>나</b>, 액세스 <b>모든 사용자</b> → 배포 → 권한 허용 → <b>웹 앱 URL</b> 복사</li>
+        <li>URL을 아래에 붙여 넣고 <b>"설정 저장"</b>. 이후 폰에서는 "보내기"만 누르면 됩니다.</li>
+      </ol>
+      <label for="sheetUrl">웹 앱 주소 (…/exec)</label>
+      <input id="sheetUrl" type="text" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" />
+      <label for="sheetToken">토큰 (시트 스크립트의 TOKEN과 같은 값)</label>
+      <input id="sheetToken" type="text" autocomplete="off" />
+      <div class="row">
+        <button id="tokenBtn" type="button" class="sub">토큰 만들기</button>
+        <button id="scriptBtn" type="button" class="sub">스크립트 코드 복사</button>
+        <button id="sheetSave" type="button" class="sub">설정 저장</button>
+      </div>
+      <div class="row">
+        <button id="sheetSend" type="button">표시된 항목을 시트로 보내기</button>
+        <button id="sheetForget" type="button" class="sub">설정 지우기</button>
+      </div>
+      <div class="muted">같은 통화는 다시 보내도 새 줄이 아니라 기존 줄을 갱신합니다.</div>
+      <div id="sheetMsg" class="muted"></div>
+    </details>
 
     <div class="card">
       <strong>백업 · 복원</strong>

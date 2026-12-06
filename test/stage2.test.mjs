@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildIcs, fold } from "../ics.js";
 import { parseCsv, buildContacts, matchContact, normName, parseVcf, parseContactsFile } from "../contacts.js";
-import { buildStructuredPrompt, parseAiResult, aiEventToCandidate, formatScheduleLine } from "../ai-result.js";
+import { buildStructuredPrompt, parseAiResult, aiEventToCandidate, formatScheduleLine, repairJson } from "../ai-result.js";
 import { buildReportHtml } from "../report.js";
 import { buildRecord } from "../ledger.js";
 import { fmtDateTime } from "../datecalc.js";
@@ -151,6 +151,29 @@ test("AI 결과: 순수 JSON", () => {
 test("AI 결과: 코드 블록과 앞뒤 설명이 섞여도 읽음", () => {
   const r = parseAiResult("네, 정리했습니다.\n```json\n" + JSON.stringify(AI_JSON, null, 2) + "\n```\n도움이 되길 바랍니다.");
   assert.equal(r.category, "업무");
+});
+
+test("AI 결과: 끝 쉼표·주석·스마트 따옴표·문자열 안 줄바꿈 자동 보정", () => {
+  const messy = `여기 있습니다:
+{
+  // 한 줄 요약
+  "headline": “계약서 확인”,
+  "summary": "첫 줄
+둘째 줄, 쉼표와 // 슬래시는 문자열 안이라 유지",
+  "todo": ["견적서 보내기",],   /* 담당 */
+  "events": [
+    {"title": "미팅", "date": "2026-12-04", "start": "10:00", "end": "", "location": "강남역", "certain": true,},
+  ],
+  "category": "업무", "person": "", "phone": "", "uncertain": [],
+}`;
+  const r = parseAiResult(messy);
+  assert.equal(r.headline, "계약서 확인");
+  assert.equal(r.summary, "첫 줄\n둘째 줄, 쉼표와 // 슬래시는 문자열 안이라 유지");
+  assert.equal(r.todo, "- 견적서 보내기");
+  assert.equal(r.events.length, 1);
+  assert.equal(r.events[0].location, "강남역");
+  // 정상 JSON은 그대로(보정이 문자열 내용을 바꾸지 않음)
+  assert.equal(repairJson('{"a":"x, // y /* z */"}'), '{"a":"x, // y /* z */"}');
 });
 
 test("AI 결과: 깨진 입력은 안내 문구와 함께 거부", () => {

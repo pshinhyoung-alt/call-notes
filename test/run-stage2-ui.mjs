@@ -100,6 +100,16 @@ await sleep(300);
 const prompt = await ev("window.__clip[window.__clip.length - 1] || ''");
 check("구조화 프롬프트: 스키마·기준일시·전사문", ['"headline"', '"events"', "2026-12-03 12:18", "[전사문]", "내일 오전 10시"].every((s) => prompt.includes(s)));
 
+// 편의 기능: 프롬프트 길이 안내, 공유 버튼(지원할 때만), 클립보드에서 붙여넣기
+check("프롬프트 길이 안내", (await ev("document.querySelector('#results .promptLen').textContent")).includes("프롬프트 길이 약"));
+check("공유 버튼은 브라우저가 지원할 때만 표시", (await ev("document.querySelector('#results .shareAi').hidden")) === !(await ev("!!navigator.share")));
+await ev(`navigator.clipboard.readText = () => Promise.resolve('{"headline":"클립보드에서"}'); document.querySelector('#results .pasteClip').click(); 0`);
+await sleep(300);
+check("클립보드에서 붙여넣기", (await ev("document.querySelector('#results .aiPaste').value")) === '{"headline":"클립보드에서"}');
+await ev(`navigator.clipboard.readText = () => Promise.reject(new Error('denied')); document.querySelector('#results .pasteClip').click(); 0`);
+await sleep(300);
+check("클립보드 권한이 막히면 직접 붙여넣기 안내", (await ev("document.querySelector('#results .aiMsg').textContent")).includes("길게 눌러"));
+
 // 잘못된 답변
 await ev(`const ta = document.querySelector('#results .aiPaste'); ta.value = '그냥 말로 정리했어요'; document.querySelector('#results .applyAi').click(); 0`);
 await sleep(300);
@@ -165,6 +175,49 @@ await sleep(600);
 await ev("document.getElementById('tabLedgerBtn').click()");
 await sleep(600);
 check("요약 없이 추가 → 4건", (await count()) === 4);
+
+// ===== B2. 구글 시트로 보내기(선택) — 설정 전에는 어떤 요청도 나가면 안 된다 =====
+await ev(`window.__reqs = [];
+window.fetch = async (u, o) => { window.__reqs.push({ u: String(u), body: o && o.body ? JSON.parse(o.body) : null });
+  return { text: async () => JSON.stringify({ ok: true, added: 2, updated: 1 }) }; }; 0`);
+await ev("document.getElementById('sheetSend').click()");
+await sleep(300);
+check("설정 전 '보내기'는 요청 없이 안내만", (await ev("window.__reqs.length")) === 0 && (await ev("document.getElementById('sheetMsg').textContent")).includes("먼저"));
+
+await ev("document.getElementById('sheetUrl').value = 'https://evil.example.com/macros/s/AKfy/exec'; document.getElementById('sheetSave').click()");
+await sleep(200);
+check("엉뚱한 주소는 저장 거부", (await ev("document.getElementById('sheetMsg').textContent")).includes("올바르지 않습니다") && (await ev("localStorage.getItem('call-notes:sheets')")) === null);
+
+await ev("document.getElementById('tokenBtn').click()");
+const tok = await ev("document.getElementById('sheetToken').value");
+check("토큰 24자 생성", /^[A-Za-z0-9]{24}$/.test(tok), tok);
+await ev("document.getElementById('scriptBtn').click()");
+await sleep(300);
+const scriptText = await ev("window.__clip[window.__clip.length - 1] || ''");
+check("스크립트 코드 복사(토큰 포함, doPost 포함)", scriptText.includes(`const TOKEN = "${tok}";`) && scriptText.includes("function doPost"));
+
+await ev("document.getElementById('sheetUrl').value = 'https://script.google.com/macros/s/AKfycbxTEST_id-1/exec'; document.getElementById('sheetSave').click()");
+await sleep(200);
+check("올바른 주소·토큰 저장", (await ev("JSON.parse(localStorage.getItem('call-notes:sheets')).token")) === tok);
+check("저장만으로는 요청이 나가지 않음", (await ev("window.__reqs.length")) === 0);
+
+const visibleCount = await ev("document.querySelectorAll('#ledgerList .card').length");
+await ev("document.getElementById('sheetSend').click()");
+await sleep(600);
+const reqs = await ev("window.__reqs");
+check("'보내기'를 누르면 요청 1번(표시된 항목 전체)", reqs.length === 1 && reqs[0].body.rows.length === visibleCount, `요청 ${reqs.length}번, 행 ${reqs[0]?.body.rows.length}/${visibleCount}`);
+check("요청 내용: 주소·토큰·머리글(파일명 포함)", reqs[0]?.u === "https://script.google.com/macros/s/AKfycbxTEST_id-1/exec" && reqs[0].body.token === tok && reqs[0].body.header.includes("파일명") && reqs[0].body.header[0] === "날짜");
+check("결과 메시지", (await ev("document.getElementById('sheetMsg').textContent")).includes("새로 추가 2건, 기존 줄 갱신 1건"), await ev("document.getElementById('sheetMsg').textContent"));
+
+// 검색으로 걸러진 항목만 보내는지
+await ev("(() => { const q = document.getElementById('q'); q.value = '홍길동'; q.dispatchEvent(new Event('input')); window.__reqs.length = 0; })()");
+await ev("document.getElementById('sheetSend').click()");
+await sleep(600);
+check("검색으로 걸러진 항목만 전송", (await ev("window.__reqs[0].body.rows.length")) === (await count()));
+await ev("(() => { const q = document.getElementById('q'); q.value = ''; q.dispatchEvent(new Event('input')); })()");
+
+await ev("document.getElementById('sheetForget').click()");
+check("설정 지우기", (await ev("localStorage.getItem('call-notes:sheets')")) === null && (await ev("document.getElementById('sheetUrl').value")) === "");
 
 // ===== C. PDF =====
 await ev("document.getElementById('pdfBtn').click()");

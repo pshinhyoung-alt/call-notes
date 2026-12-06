@@ -60,6 +60,26 @@ export function buildRecord({ name, size = 0, lastModified = Date.now(), duratio
   };
 }
 
+// 녹음 파일 없이 직접 입력한 통화 기록. 파일명이 없으므로 날짜·시각·무작위 값으로 고유한 key를 만든다.
+export function buildManualRecord({ date, time, minutes = "", name = "", phone = "", ...fields }, now = Date.now(), rand = Math.random) {
+  const suffix = Math.floor(rand() * 36 ** 4).toString(36).padStart(4, "0");
+  const min = minutes === "" || minutes == null ? NaN : Number(minutes);
+  const keep = Object.fromEntries(Object.keys(emptyFields()).map((k) => [k, String(fields[k] ?? "").trim()]));
+  return {
+    key: `수동입력_${String(date).replace(/-/g, "")}_${String(time).replace(":", "")}_${suffix}`,
+    kind: "call",
+    date,
+    time,
+    dateFrom: "edited",
+    durationSec: isFinite(min) && min >= 0 ? Math.round(min * 60) : null,
+    name: String(name).trim(),
+    phone: formatPhone(phone),
+    size: 0,
+    ...keep,
+    createdAt: now,
+  };
+}
+
 // 브라우저 전용: <audio> 메타데이터로 길이만 읽는다(전체 디코딩보다 훨씬 가볍다).
 export function getAudioDuration(file) {
   return new Promise((resolve) => {

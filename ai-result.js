@@ -47,15 +47,46 @@ function validDate(s) {
   return mo >= 1 && mo <= 12 && d >= 1 && d <= daysInMonth(y, mo);
 }
 
+// AI가 자주 내는 사소한 JSON 오류를 고친다: 끝 쉼표, // 및 /* */ 주석, 스마트 따옴표(“ ”). 문자열 안의 내용은 건드리지 않는다.
+export function repairJson(src) {
+  let out = "";
+  let inStr = false, esc = false, curlyOpen = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) {
+      if (esc) { out += c; esc = false; continue; }
+      if (c === "\\") { out += c; esc = true; continue; }
+      if (c === '"' || (curlyOpen && (c === "”" || c === "“"))) { inStr = false; out += '"'; continue; }
+      if (c === "\n") { out += "\\n"; continue; } // 문자열 안 줄바꿈
+      out += c;
+      continue;
+    }
+    if (c === '"' || c === "“" || c === "”") { inStr = true; curlyOpen = c !== '"'; out += '"'; continue; }
+    if (c === "/" && src[i + 1] === "/") { while (i < src.length && src[i] !== "\n") i++; continue; }
+    if (c === "/" && src[i + 1] === "*") { const e = src.indexOf("*/", i + 2); i = e < 0 ? src.length : e + 1; continue; }
+    if (c === ",") {
+      let j = i + 1;
+      while (j < src.length && /\s/.test(src[j])) j++;
+      if (src[j] === "}" || src[j] === "]") continue; // 끝 쉼표 제거
+    }
+    out += c;
+  }
+  return out;
+}
+
 // 코드 블록(```json)이나 앞뒤 설명이 섞여 있어도 첫 JSON 객체를 찾아 읽는다.
 export function parseAiResult(text) {
   const raw = String(text || "").replace(/```(?:json)?/gi, "");
   const a = raw.indexOf("{");
   const b = raw.lastIndexOf("}");
   if (a < 0 || b <= a) throw new Error("JSON을 찾지 못했습니다. AI에게 '위 형식의 JSON만 출력해 줘'라고 다시 요청해 보세요.");
+  const slice = raw.slice(a, b + 1);
   let data;
-  try { data = JSON.parse(raw.slice(a, b + 1)); }
-  catch { throw new Error("JSON 형식이 깨져 있습니다. AI의 답변 전체를 다시 복사해 붙여넣거나, AI에게 JSON을 다시 출력해 달라고 하세요."); }
+  try { data = JSON.parse(slice); }
+  catch {
+    try { data = JSON.parse(repairJson(slice)); }
+    catch { throw new Error("JSON 형식이 깨져 있습니다. AI의 답변 전체를 다시 복사해 붙여넣거나, AI에게 JSON을 다시 출력해 달라고 하세요."); }
+  }
 
   const events = (Array.isArray(data.events) ? data.events : [])
     .filter((e) => e && validDate(e.date))

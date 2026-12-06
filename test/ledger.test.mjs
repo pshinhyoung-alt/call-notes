@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRecord, formatPhone, fmtDuration, weekdayLabel, parseBackup, toBackup, sortRecords } from "../ledger.js";
+import { buildManualRecord, buildRecord, formatPhone, fmtDuration, weekdayLabel, parseBackup, toBackup, sortRecords } from "../ledger.js";
 import { toCsv, toRows, crc32 } from "../export.js";
 
 test("요일: 알려진 날짜", () => {
@@ -53,6 +53,18 @@ test("기록 만들기: 이름에 숫자가 섞여도 번호로 오인하지 않
 test("기록 만들기: 날짜를 못 읽으면 수정일(KST) 사용 + 표시", () => {
   const r = buildRecord({ name: "음성 녹음 12.m4a", lastModified: Date.UTC(2026, 11, 3, 3, 18) }); // KST 12:18
   assert.deepEqual([r.kind, r.date, r.time, r.dateFrom], ["memo", "2026-12-03", "12:18", "modified"]);
+});
+
+test("직접 입력 기록: key 고유, 번호 서식, 통화 시간(분→초), 빈 값 처리", () => {
+  const a = buildManualRecord({ date: "2026-12-06", time: "16:30", minutes: "12", name: " 홍길동 ", phone: "01012345678", headline: "견적 문의", summary: "내용" }, 1, () => 0.123);
+  assert.equal(a.key, "수동입력_20261206_1630_" + Math.floor(0.123 * 36 ** 4).toString(36).padStart(4, "0"));
+  assert.deepEqual([a.kind, a.date, a.time, a.durationSec, a.name, a.phone, a.headline, a.summary, a.todo], ["call", "2026-12-06", "16:30", 720, "홍길동", "010-1234-5678", "견적 문의", "내용", ""]);
+  assert.equal(a.dateFrom, "edited"); // 파일명에서 읽은 날짜가 아니므로 변환 탭 반영 때 덮어쓰지 않는다
+  const b = buildManualRecord({ date: "2026-12-06", time: "16:30", minutes: "" }, 1, () => 0.9);
+  assert.equal(b.durationSec, null);
+  assert.notEqual(a.key, b.key);
+  assert.equal(buildManualRecord({ date: "2026-12-06", time: "16:30", minutes: "abc" }).durationSec, null);
+  assert.equal(buildManualRecord({ date: "2026-12-06", time: "16:30", minutes: "0" }).durationSec, 0);
 });
 
 test("정렬: 최신순", () => {

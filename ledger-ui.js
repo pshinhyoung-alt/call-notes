@@ -1,12 +1,13 @@
 // 통화 대장 화면: 파일 선택 → 미리보기(수정 가능) → 대장 추가 → 목록·검색·수정·삭제 → 내보내기·백업.
 import {
-  buildRecord, emptyFields, fmtDuration, formatPhone, getAudioDuration, parseBackup,
+  buildManualRecord, buildRecord, emptyFields, fmtDuration, formatPhone, getAudioDuration, parseBackup,
   sortRecords, toBackup, weekdayLabel,
 } from "./ledger.js";
 import { downloadBlob, toCsv, toXlsx, XLSX_MIME } from "./export.js";
 import { partsFromTimestamp } from "./filename.js";
 import { matchContact, parseContactsFile } from "./contacts.js";
 import { buildReportHtml } from "./report.js";
+import { appsScriptCode, clearSheetSettings, isValidSheetUrl, loadSheetSettings, makeToken, saveSheetSettings, sendToSheet } from "./sheets.js";
 import { getStore } from "./ledger-apply.js"; // 변환 탭과 같은 저장소 연결을 공유한다(저장소를 못 쓰는 환경에서도 같은 메모리를 보게 함)
 
 const $ = (id) => document.getElementById(id);
@@ -301,6 +302,79 @@ $("contactsClearBtn").addEventListener("click", async () => {
   contacts = [];
   renderContactsInfo();
 });
+
+// ---- 녹음 없이 직접 추가 ----
+{
+  const nowFill = () => { // 열 때마다 비어 있는 날짜·시각을 '지금(한국 시간)'으로 채운다
+    const p = partsFromTimestamp(Date.now());
+    if (!$("mDate").value) $("mDate").value = `${p.y}-${pad(p.mo)}-${pad(p.d)}`;
+    if (!$("mTime").value) $("mTime").value = `${pad(p.hh)}:${pad(p.mi)}`;
+  };
+  $("manualCard").addEventListener("toggle", () => { if ($("manualCard").open) nowFill(); });
+  $("mAdd").addEventListener("click", async () => {
+    const msg = (t) => { $("mMsg").textContent = t; };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test($("mDate").value) || !/^\d{2}:\d{2}$/.test($("mTime").value)) { msg("날짜와 시작시각을 입력하세요."); return; }
+    if (!$("mName").value.trim() && !$("mPhone").value.trim() && !$("mHead").value.trim() && !$("mSum").value.trim()) { msg("상대방이나 전화번호, 요약 중 하나는 입력하세요."); return; }
+    const rec = buildManualRecord({
+      date: $("mDate").value, time: $("mTime").value, minutes: $("mMin").value, name: $("mName").value, phone: $("mPhone").value,
+      headline: $("mHead").value, summary: $("mSum").value, todo: $("mTodo").value, schedule: $("mSch").value, category: $("mCat").value,
+    });
+    let note = "";
+    if (!rec.phone && rec.name) {
+      const m = matchContact(rec.name, contacts);
+      if (m) { rec.phone = m.phone; note = " 전화번호는 연락처에서 채웠습니다."; }
+    }
+    await store.put(rec);
+    for (const id of ["mName", "mPhone", "mMin", "mCat", "mHead", "mSum", "mTodo", "mSch"]) $(id).value = "";
+    $("mDate").value = ""; $("mTime").value = ""; nowFill();
+    await reload();
+    msg(`대장에 추가했습니다.${note}`);
+  });
+}
+
+// ---- 구글 시트로 보내기(선택) ----
+{
+  const s0 = loadSheetSettings();
+  $("sheetUrl").value = s0.url || "";
+  $("sheetToken").value = s0.token || "";
+  const msg = (t) => { $("sheetMsg").textContent = t; };
+  const current = () => ({ url: $("sheetUrl").value.trim(), token: $("sheetToken").value.trim() });
+
+  $("tokenBtn").addEventListener("click", () => { $("sheetToken").value = makeToken(); msg("토큰을 만들었습니다. 이어서 '스크립트 코드 복사'를 누르세요(코드에 이 토큰이 들어갑니다)."); });
+  $("scriptBtn").addEventListener("click", async () => {
+    const { token } = current();
+    if (!token) { msg("먼저 '토큰 만들기'를 누르세요."); return; }
+    try { await navigator.clipboard.writeText(appsScriptCode(token)); msg("스크립트 코드를 복사했습니다. 시트의 Apps Script에 붙여 넣으세요."); }
+    catch { msg("복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요."); }
+  });
+  $("sheetSave").addEventListener("click", () => {
+    const c = current();
+    if (c.url && !isValidSheetUrl(c.url)) { msg("주소가 올바르지 않습니다. https://script.google.com/macros/s/…/exec 형식이어야 합니다."); return; }
+    msg(saveSheetSettings(c) ? "설정을 이 폰에 저장했습니다." : "저장소를 쓸 수 없어 이번 접속 동안만 유지됩니다.");
+  });
+  $("sheetForget").addEventListener("click", () => {
+    if (!confirm("저장된 시트 주소와 토큰을 지울까요? (이미 시트에 보낸 내용은 그대로 남습니다.)")) return;
+    clearSheetSettings();
+    $("sheetUrl").value = ""; $("sheetToken").value = "";
+    msg("설정을 지웠습니다.");
+  });
+  $("sheetSend").addEventListener("click", async () => {
+    const c = current();
+    if (!isValidSheetUrl(c.url) || !c.token) { msg("웹 앱 주소와 토큰을 먼저 입력하고 '설정 저장'을 누르세요."); return; }
+    const list = visible();
+    if (!list.length) { msg("보낼 기록이 없습니다."); return; }
+    if (!confirm(`${list.length}건의 이름·전화번호·요약을 내 구글 시트로 전송합니다.\n구글 서버로 나가는 것이 맞나요?`)) return;
+    $("sheetSend").disabled = true;
+    msg("보내는 중…");
+    try {
+      const r = await sendToSheet({ ...c, records: list });
+      msg(r.unconfirmed
+        ? `전송했지만 구글의 응답을 확인하지 못한 항목이 ${r.unconfirmed}건 있습니다. 시트를 열어 확인하세요.${r.added + r.updated ? ` (확인된 것: 추가 ${r.added}, 갱신 ${r.updated})` : ""}`
+        : `시트에 반영했습니다: 새로 추가 ${r.added}건, 기존 줄 갱신 ${r.updated}건.`);
+    } catch (err) { msg("보내지 못했습니다: " + err.message); }
+    finally { $("sheetSend").disabled = false; }
+  });
+}
 
 // ---- 시작 ----
 store = await getStore();

@@ -151,6 +151,29 @@ check("잘못된 백업 파일 안내", (await ev("document.getElementById('back
 await ev("document.getElementById('tabConvertBtn').click()");
 check("변환 탭으로 전환", await ev("document.getElementById('tab-ledger').hidden && !document.getElementById('tab-convert').hidden && !!document.getElementById('files')"));
 
+// 녹음 없이 직접 추가
+await ev("document.getElementById('tabLedgerBtn').click()");
+await ev("document.getElementById('manualCard').open = true");
+await sleep(300);
+const kst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+check("직접 추가: 날짜가 오늘(한국)로 자동 채워짐", (await ev("document.getElementById('mDate').value")) === kst, `${await ev("document.getElementById('mDate').value")} / ${kst}`);
+check("직접 추가: 시각 자동 채움", /^\d{2}:\d{2}$/.test(await ev("document.getElementById('mTime').value")));
+await ev("document.getElementById('mAdd').click()");
+await sleep(300);
+check("직접 추가: 내용이 하나도 없으면 안내", (await ev("document.getElementById('mMsg').textContent")).includes("하나는 입력"));
+const before = await count();
+await ev(`(() => { const s = (id, v) => { document.getElementById(id).value = v; };
+  s('mDate', '2026-12-06'); s('mTime', '16:30'); s('mName', '직접입력상사'); s('mPhone', '01077776666'); s('mMin', '7'); s('mCat', '업무'); s('mHead', '견적 문의'); s('mSum', '단가 협의\\n납기 2주'); s('mTodo', '견적서 보내기');
+  document.getElementById('mAdd').click(); })()`);
+await sleep(700);
+check("직접 추가: 대장에 1건 늘어남", (await count()) === before + 1);
+const mc = await ev("(() => { const c = [...document.querySelectorAll('#ledgerList .card')].find((x) => x.textContent.includes('직접입력상사')); return c && { head: c.querySelector('.rec-head').textContent, sub: c.querySelector('.sub1').textContent, h: c.querySelector('.headline').textContent }; })()");
+check("직접 추가: 요일·길이·번호 서식", !!mc && mc.head === "2026-12-06(일) 16:30 · 7분 0초" && mc.sub.includes("010-7777-6666") && mc.h === "견적 문의", JSON.stringify(mc));
+check("직접 추가: 입력칸이 비워지고 완료 안내", (await ev("document.getElementById('mName').value")) === "" && (await ev("document.getElementById('mMsg').textContent")).includes("추가했습니다"));
+await nav(BASE + "index.html");
+await prep();
+check("직접 추가: 새로고침 후에도 유지", (await ev("[...document.querySelectorAll('#ledgerList .card')].some((x) => x.textContent.includes('직접입력상사'))")));
+
 check("콘솔 오류 없음", errors.length === 0, errors.join(" | "));
 console.log(`\n통과 ${pass} / 실패 ${fail}`);
 chrome.kill();

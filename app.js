@@ -147,9 +147,14 @@ export function addResult(it) {
       <button type="button" class="export sub">파일로 저장(.md)</button>
     </div>
     <h3 style="font-size:1rem;margin:16px 0 4px">대장에 정리하기</h3>
-    <div class="muted">① 위 "대장용 구조화 프롬프트 복사" → ② AI 앱에 붙여넣기 → ③ AI가 낸 답변(JSON)을 복사해 아래에 붙여넣기 → ④ "대장에 반영"</div>
+    <div class="muted">① 위 "대장용 구조화 프롬프트 복사"(또는 아래 "AI 앱으로 공유") → ② AI 앱에 붙여넣기 → ③ AI의 답변(JSON)을 복사 → ④ 아래 "클립보드에서 붙여넣기" → ⑤ "대장에 반영"</div>
+    <div class="muted promptLen"></div>
+    <div class="row">
+      <button type="button" class="shareAi sub" hidden>AI 앱으로 공유</button>
+    </div>
     <textarea class="aiPaste" style="min-height:90px" placeholder="여기에 AI 답변을 붙여넣으세요"></textarea>
     <div class="row">
+      <button type="button" class="pasteClip sub">클립보드에서 붙여넣기</button>
       <button type="button" class="applyAi">AI 답변을 대장에 반영</button>
       <button type="button" class="addLedger sub">요약 없이 대장에만 추가</button>
     </div>
@@ -210,8 +215,35 @@ export function addResult(it) {
   card.querySelector(".copyPrompt").addEventListener("click", () =>
     copy(buildPrompt({ kind: it.kind, who: it.who, base: it.base, text: safe(ta.value) })));
 
-  card.querySelector(".copyStructured").addEventListener("click", () =>
-    copy(buildStructuredPrompt({ kind: it.kind, who: it.who, base: it.base, text: safe(ta.value) })));
+  const structured = () => buildStructuredPrompt({ kind: it.kind, who: it.who, base: it.base, text: safe(ta.value) });
+  card.querySelector(".copyStructured").addEventListener("click", () => copy(structured()));
+
+  // 전사문이 길면 AI 앱의 입력 한도를 넘을 수 있으므로 길이를 알려 준다(정확한 한도는 앱·요금제마다 달라 확인하지 못했다).
+  const LONG_PROMPT = 15000;
+  const lenEl = card.querySelector(".promptLen");
+  const updateLen = () => {
+    const n = structured().length;
+    lenEl.textContent = `프롬프트 길이 약 ${n.toLocaleString()}자` +
+      (n > LONG_PROMPT ? " — 길어서 AI 앱에서 잘릴 수 있습니다. 전사문을 앞·뒤 절반으로 나눠 각각 요청하거나, 불필요한 부분을 지우고 다시 복사하세요." : "");
+  };
+  ta.addEventListener("input", updateLen);
+  updateLen();
+
+  // 폰의 공유 기능으로 AI 앱(ChatGPT 등)에 바로 보낸다. 지원하지 않는 브라우저에서는 버튼을 숨긴다.
+  const shareBtn = card.querySelector(".shareAi");
+  if (navigator.share) {
+    shareBtn.hidden = false;
+    shareBtn.addEventListener("click", async () => {
+      try { await navigator.share({ text: structured() }); }
+      catch (err) { if (err?.name !== "AbortError") copy(structured()); } // 공유가 막히면 복사로 대체
+    });
+  }
+
+  // AI 답변을 클립보드에서 바로 가져온다(브라우저가 권한을 물으면 허용). 막히면 직접 붙여넣도록 안내한다.
+  card.querySelector(".pasteClip").addEventListener("click", async () => {
+    try { card.querySelector(".aiPaste").value = await navigator.clipboard.readText(); card.querySelector(".aiMsg").textContent = ""; }
+    catch { card.querySelector(".aiMsg").textContent = "클립보드를 읽지 못했습니다. 아래 칸을 길게 눌러 '붙여넣기'를 선택하세요."; }
+  });
 
   const evBox = card.querySelector(".events");
   const refind = () => renderEvents(evBox, parseSchedules(ta.value, parseInputValue(it.base)), ta, it);

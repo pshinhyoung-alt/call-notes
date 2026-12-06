@@ -1,9 +1,9 @@
 // 앱 파일만 캐시한다(오프라인 실행용). 모델 파일은 Transformers.js가 자체 Cache Storage에 저장한다.
 // 오디오·전사문은 어디에도 저장하지 않는다.
-const CACHE = "call-notes-v3";
+const CACHE = "call-notes-v4";
 const SHELL = [
   "./", "./index.html", "./app.js", "./worker.js", "./audio.js", "./filename.js", "./prompt.js",
-  "./parse-schedule.js", "./quality.js", "./ledger.js", "./export.js", "./ledger-ui.js", "./ledger-apply.js", "./ai-result.js", "./contacts.js", "./report.js", "./ics.js", "./datecalc.js", "./gcal.js", "./mask.js", "./manifest.json", "./icon.svg",
+  "./parse-schedule.js", "./quality.js", "./ledger.js", "./export.js", "./ledger-ui.js", "./ledger-apply.js", "./ai-result.js", "./contacts.js", "./report.js", "./ics.js", "./sheets.js", "./datecalc.js", "./gcal.js", "./mask.js", "./manifest.json", "./icon.svg",
 ];
 
 self.addEventListener("install", (e) => {
