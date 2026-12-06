@@ -40,21 +40,72 @@ export function buildContacts(rows) {
   const out = [];
   for (const r of rows.slice(1)) {
     const g = (cols) => (cols.length ? (r[cols[0]] || "").trim() : "");
-    const phones = phoneCols
-      .flatMap((i) => String(r[i] || "").split(/\s*:::\s*/)) // 구글은 한 칸에 여러 번호를 ":::"로 잇는다
-      .map((p) => p.trim())
-      .filter((p) => p.replace(/\D/g, "").length >= 8);
-    if (!phones.length) continue;
-    const full = g(nameCol);
-    const f = g(first), l = g(last), o = g(org);
-    const cands = new Set([full, `${l}${f}`, `${f}${l}`, f && l ? "" : f || l].filter(Boolean));
-    for (const base of [...cands]) if (o) { cands.add(base + o); cands.add(o + base); }
-    const names = [...cands].map(normName).filter((n) => n.length >= 2);
-    if (!names.length) continue;
-    out.push({ id: `${names[0]}|${phones[0]}`, display: full || `${l}${f}` || o, names, phones });
+    const phones = phoneCols.flatMap((i) => String(r[i] || "").split(/\s*:::\s*/)); // 구글은 한 칸에 여러 번호를 ":::"로 잇는다
+    const c = makeContact({ full: g(nameCol), first: g(first), last: g(last), org: g(org), phones });
+    if (c) out.push(c);
   }
   return out;
 }
+
+// 이름 후보(표시 이름, 성+이름, 이름+성, +회사)와 번호 목록으로 연락처 하나를 만든다. 번호가 없으면 null.
+function makeContact({ full = "", first = "", last = "", org = "", phones = [] }) {
+  const ph = phones.map((p) => String(p).trim()).filter((p) => p.replace(/\D/g, "").length >= 8);
+  if (!ph.length) return null;
+  const cands = new Set([full, `${last}${first}`, `${first}${last}`, first && last ? "" : first || last].filter(Boolean));
+  for (const base of [...cands]) if (org) { cands.add(base + org); cands.add(org + base); }
+  if (!full && org) cands.add(org);
+  const names = [...cands].map(normName).filter((n) => n.length >= 2);
+  if (!names.length) return null;
+  return { id: `${names[0]}|${ph[0]}`, display: full || `${last}${first}` || org, names, phones: ph };
+}
+
+// ---- vCard (.vcf): 폰 연락처 앱의 "내보내기" 결과. 3.0/2.1, 줄 접기, 삼성의 quoted-printable 한글을 처리한다. ----
+function decodeQp(value, charset) {
+  const bytes = [];
+  for (let i = 0; i < value.length; i++) {
+    const m = /^=([0-9A-Fa-f]{2})/.exec(value.slice(i, i + 3));
+    if (m) { bytes.push(parseInt(m[1], 16)); i += 2; }
+    else bytes.push(...new TextEncoder().encode(value[i]));
+  }
+  try { return new TextDecoder(/euc-?kr/i.test(charset) ? "euc-kr" : "utf-8").decode(Uint8Array.from(bytes)); }
+  catch { return value; }
+}
+
+export function parseVcf(text) {
+  // 1) 표준 줄 접기(공백·탭으로 시작하는 줄은 앞 줄에 이어 붙임)
+  const raw = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n");
+  // 2) quoted-printable 소프트 줄바꿈(줄이 =로 끝나면 다음 줄을 이어 붙임). 사진 같은 base64 줄은 건드리지 않는다.
+  const lines = [];
+  for (let i = 0; i < raw.length; i++) {
+    let line = raw[i];
+    if (/QUOTED-PRINTABLE/i.test(line.split(":")[0])) while (line.endsWith("=") && i + 1 < raw.length) line = line.slice(0, -1) + raw[++i];
+    lines.push(line);
+  }
+  const out = [];
+  let cur = null;
+  for (const line of lines) {
+    if (/^BEGIN:VCARD/i.test(line)) { cur = { full: "", first: "", last: "", org: "", phones: [] }; continue; }
+    if (/^END:VCARD/i.test(line)) { const c = cur && makeContact(cur); if (c) out.push(c); cur = null; continue; }
+    if (!cur) continue;
+    const idx = line.indexOf(":");
+    if (idx < 0) continue;
+    const [nameRaw, ...params] = line.slice(0, idx).split(";");
+    const prop = nameRaw.replace(/^.*\./, "").toUpperCase(); // item1.TEL 같은 그룹 접두어 제거
+    let value = line.slice(idx + 1);
+    if (params.some((p) => /ENCODING=QUOTED-PRINTABLE/i.test(p) || /^QUOTED-PRINTABLE$/i.test(p))) {
+      value = decodeQp(value, params.find((p) => /CHARSET=/i.test(p)) || "");
+    }
+    value = value.replace(/\\n/gi, " ").replace(/\\([,;\\])/g, "$1");
+    if (prop === "FN") cur.full = value.trim();
+    else if (prop === "N") { const p = value.split(";"); cur.last = (p[0] || "").trim(); cur.first = (p[1] || "").trim(); }
+    else if (prop === "ORG") cur.org = value.split(";")[0].trim();
+    else if (prop === "TEL") cur.phones.push(value.replace(/^tel:/i, ""));
+  }
+  return out;
+}
+
+// CSV 또는 vCard 파일 내용을 보고 알맞게 읽는다.
+export const parseContactsFile = (text) => (/BEGIN:VCARD/i.test(text) ? parseVcf(text) : buildContacts(parseCsv(text)));
 
 const pickPhone = (phones) => formatPhone(phones.find((p) => /^\+?(82)?0?1[016-9]/.test(p.replace(/[\s-]/g, "")) ) || phones[0]);
 

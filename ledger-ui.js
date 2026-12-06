@@ -5,7 +5,7 @@ import {
 } from "./ledger.js";
 import { downloadBlob, toCsv, toXlsx, XLSX_MIME } from "./export.js";
 import { partsFromTimestamp } from "./filename.js";
-import { buildContacts, matchContact, parseCsv } from "./contacts.js";
+import { matchContact, parseContactsFile } from "./contacts.js";
 import { buildReportHtml } from "./report.js";
 import { getStore } from "./ledger-apply.js"; // 변환 탭과 같은 저장소 연결을 공유한다(저장소를 못 쓰는 환경에서도 같은 메모리를 보게 함)
 
@@ -267,9 +267,8 @@ $("contactsPick").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   try {
-    const rows = parseCsv(await f.text());
-    const list = buildContacts(rows);
-    if (!list.length) throw new Error("전화번호가 있는 연락처를 찾지 못했습니다. 구글 연락처에서 'Google CSV' 형식으로 내보낸 파일인지 확인하세요.");
+    const list = parseContactsFile(await f.text());
+    if (!list.length) throw new Error("전화번호가 있는 연락처를 찾지 못했습니다. 연락처 앱에서 내보낸 .vcf 파일이나 구글 연락처 CSV인지 확인하세요.");
     await store.contactsReplace(list);
     contacts = list;
     renderContactsInfo();

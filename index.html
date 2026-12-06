@@ -85,10 +85,10 @@
 
     <div class="card">
       <strong>연락처로 전화번호 채우기</strong>
-      <div class="muted">삼성 통화 파일명에는 저장된 연락처 이름만 있고 번호가 없을 수 있습니다. 구글 연락처에서 내보낸 CSV를 한 번 가져오면, 이름이 같은 통화의 번호를 채웁니다. 연락처는 이 폰 안에만 저장되고 서버로 보내지 않습니다.</div>
-      <input id="contactsPick" type="file" accept=".csv,text/csv" hidden />
+      <div class="muted">삼성 통화 파일명에는 저장된 연락처 이름만 있고 번호가 없을 수 있습니다. 연락처 앱에서 <b>내보내기</b>로 만든 <b>.vcf 파일</b>(또는 PC에서 받은 구글 연락처 CSV)을 한 번 가져오면, 이름이 같은 통화의 번호를 채웁니다. 연락처는 이 폰 안에만 저장되고 서버로 보내지 않습니다.</div>
+      <input id="contactsPick" type="file" accept=".vcf,.csv,text/vcard,text/x-vcard,text/csv,*/*" hidden />
       <div class="row">
-        <button id="contactsBtn" type="button" class="sub">연락처 CSV 가져오기</button>
+        <button id="contactsBtn" type="button" class="sub">연락처 파일 가져오기(.vcf/.csv)</button>
         <button id="fillBtn" type="button" class="sub">번호 비어 있는 기록에 채우기</button>
         <button id="contactsClearBtn" type="button" class="sub">가져온 연락처 지우기</button>
       </div>

@@ -79,6 +79,11 @@ await ev("document.getElementById('fillBtn').click()");
 await sleep(500);
 check("채울 대상 없음 안내", (await ev("document.getElementById('contactsMsg').textContent")).includes("채울 수 있는 기록이 없습니다"), await ev("document.getElementById('contactsMsg').textContent"));
 
+// 폰 연락처 앱의 내보내기(.vcf)도 가져올 수 있어야 한다
+await setFiles("contactsPick", [["contacts.vcf", "BEGIN:VCARD\nVERSION:3.0\nN:홍;길동;;;\nFN:홍길동\nTEL;TYPE=CELL:010-9999-8888\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:이영희\nEND:VCARD"]]);
+await sleep(600);
+check(".vcf 연락처 가져오기(번호 있는 1명만)", (await ev("document.getElementById('contactsMsg').textContent")).includes("1명을 가져왔습니다"), await ev("document.getElementById('contactsMsg').textContent"));
+
 // ===== B. 변환 결과 → AI 답변 → 대장 =====
 await ev(`window.__clip = []; navigator.clipboard.writeText = (t) => { window.__clip.push(t); return Promise.resolve(); }; 0`);
 await ev(`document.getElementById('tabConvertBtn').click(); (async () => {

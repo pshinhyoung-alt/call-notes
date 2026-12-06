@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildIcs, fold } from "../ics.js";
-import { parseCsv, buildContacts, matchContact, normName } from "../contacts.js";
+import { parseCsv, buildContacts, matchContact, normName, parseVcf, parseContactsFile } from "../contacts.js";
 import { buildStructuredPrompt, parseAiResult, aiEventToCandidate, formatScheduleLine } from "../ai-result.js";
 import { buildReportHtml } from "../report.js";
 import { buildRecord } from "../ledger.js";
@@ -77,6 +77,50 @@ test("연락처 매칭: 동명이인·너무 짧은 이름·없는 이름은 채
   assert.equal(matchContact("없는사람", cs), null);
   const dup = buildContacts(parseCsv(['"First Name","Last Name","Phone 1 - Value"', '"길동","홍","010-1111-1111"', '"길동","홍","010-2222-2222"'].join("\n")));
   assert.equal(matchContact("홍길동", dup), null, "같은 이름이 둘이면 모호하므로 null");
+});
+
+// ---------- vCard(.vcf) ----------
+const qp = (s) => [...new TextEncoder().encode(s)].map((b) => "=" + b.toString(16).toUpperCase().padStart(2, "0")).join("");
+
+test("vCard 3.0(구글/아이폰 형식): 이름·회사·번호, 줄 접기, 번호 없는 카드 제외", () => {
+  const vcf = [
+    "BEGIN:VCARD", "VERSION:3.0", "N:김;민수;;;", "FN:김민수", "ORG:가나다상사;영업팀", "TEL;TYPE=CELL:010-1111-2222",
+    "TEL;TYPE=WORK:02-333-4444", "NOTE:아주 긴 메모는 줄이 접혀서", " 다음 줄로 이어집니다", "END:VCARD",
+    "BEGIN:VCARD", "VERSION:3.0", "N:이;영희;;;", "FN:이영희", "END:VCARD", // 번호 없음
+    "BEGIN:VCARD", "VERSION:3.0", "FN:박철수", "item1.TEL;type=pref:+82 10-6666-7777", "END:VCARD",
+  ].join("\r\n");
+  const cs = parseVcf(vcf);
+  assert.equal(cs.length, 2);
+  assert.deepEqual(cs[0].phones, ["010-1111-2222", "02-333-4444"]);
+  assert.equal(matchContact("김민수가나다상사", cs).phone, "010-1111-2222");
+  assert.equal(matchContact("박철수", cs).phone, "010-6666-7777");
+  assert.equal(matchContact("이영희", cs), null);
+});
+
+test("vCard 2.1(삼성 형식): quoted-printable 한글, 소프트 줄바꿈, EUC 아닌 UTF-8", () => {
+  const name = qp("김민수");
+  const org = qp("가나다상사");
+  const half = Math.floor(org.length / 2) - (Math.floor(org.length / 2) % 3); // 3의 배수(=XX 경계)에서 자름
+  const vcf = [
+    "BEGIN:VCARD", "VERSION:2.1",
+    `N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:${qp("김")};${qp("민수")};;;`,
+    `FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:${name}`,
+    `ORG;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:${org.slice(0, half)}=`, `${org.slice(half)};`,
+    "TEL;CELL:01012345678",
+    "PHOTO;ENCODING=BASE64;JPEG:/9j/4AAQSkZJRgABAQ==", " AAAA=", "",
+    "END:VCARD",
+  ].join("\n");
+  const cs = parseVcf(vcf);
+  assert.equal(cs.length, 1);
+  assert.equal(cs[0].display, "김민수");
+  assert.ok(cs[0].names.includes(normName("김민수가나다상사")), "소프트 줄바꿈으로 나뉜 회사명을 이어 붙여야 함: " + cs[0].names);
+  assert.equal(matchContact("김민수가나다상사", cs).phone, "010-1234-5678");
+});
+
+test("연락처 파일 자동 판별: vCard / CSV", () => {
+  assert.equal(parseContactsFile("BEGIN:VCARD\nFN:홍길동\nTEL:01099998888\nEND:VCARD").length, 1);
+  assert.equal(parseContactsFile(GOOGLE_CSV).length, 5);
+  assert.deepEqual(parseContactsFile("아무 내용"), []);
 });
 
 // ---------- AI 결과 ----------
