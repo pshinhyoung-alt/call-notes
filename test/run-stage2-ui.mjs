@@ -1,6 +1,7 @@
 // 2단계 화면 점검: 연락처 번호 채우기, 변환 결과 → 대장 반영(AI 답변 붙여넣기), 일정 .ics, PDF 보고서.
 // 사용: node test/run-stage2-ui.mjs <내보낸 파일을 저장할 폴더>   (로컬 서버가 8765 포트에서 이 폴더를 서빙 중이어야 함)
 import { spawn } from "node:child_process";
+const BASE = process.env.BASE || "http://localhost:8765/"; // 점검할 주소(끝에 / 포함). 기본은 로컬 서버
 import { writeFileSync, rmSync } from "node:fs";
 
 const outDir = process.argv[2];
@@ -43,7 +44,7 @@ const setFiles = (inputId, files) => ev(`(() => {
 
 await send("Runtime.enable");
 await send("Page.enable");
-await send("Page.navigate", { url: "http://localhost:8765/index.html" });
+await send("Page.navigate", { url: BASE + "index.html" });
 await sleep(3000);
 await ev("window.alert = () => {}; window.confirm = () => true; window.print = () => {}; 0");
 
@@ -81,7 +82,7 @@ check("채울 대상 없음 안내", (await ev("document.getElementById('contact
 // ===== B. 변환 결과 → AI 답변 → 대장 =====
 await ev(`window.__clip = []; navigator.clipboard.writeText = (t) => { window.__clip.push(t); return Promise.resolve(); }; 0`);
 await ev(`document.getElementById('tabConvertBtn').click(); (async () => {
-  const { addResult } = await import("/app.js");
+  const { addResult } = await import("./app.js");
   addResult({ kind: "call", who: "홍길동상사", base: "2026-12-03T12:18",
     file: { name: "통화 홍길동상사_261203_121830.m4a", size: 7000000, lastModified: Date.UTC(2026, 11, 3, 3, 18) },
     result: { text: "내일 오전 10시에 강남역에서 계약서 확인하기로 했어요. 견적서는 금요일까지 보내주세요.", duration: 271, device: "wasm", loadMs: 1000, transcribeMs: 100000, gpuNote: "" } });
@@ -149,7 +150,7 @@ check("같은 파일 → 새 줄이 아니라 기존 기록 갱신(3건 유지)"
 
 // 요약 없이 대장에만 추가(새 파일)
 await ev(`document.getElementById('tabConvertBtn').click(); (async () => {
-  const { addResult } = await import("/app.js");
+  const { addResult } = await import("./app.js");
   addResult({ kind: "memo", who: "", base: "2026-12-05T09:00", file: { name: "Voice 261205_090000.m4a", size: 1, lastModified: Date.now() },
     result: { text: "회의 메모", duration: 61, device: "wasm", loadMs: 1, transcribeMs: 1, gpuNote: "" } });
 })()`);

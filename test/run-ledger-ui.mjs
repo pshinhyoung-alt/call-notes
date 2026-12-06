@@ -1,6 +1,7 @@
 // headless Chrome으로 통화 대장 화면을 실제로 조작해 본다. (로컬 서버가 8765 포트에서 이 폴더를 서빙 중이어야 함)
 // 사용: node test/run-ledger-ui.mjs <내보낸 파일을 저장할 폴더>
 import { spawn } from "node:child_process";
+const BASE = process.env.BASE || "http://localhost:8765/"; // 점검할 주소(끝에 / 포함). 기본은 로컬 서버
 import { writeFileSync, rmSync } from "node:fs";
 
 const outDir = process.argv[2];
@@ -40,7 +41,7 @@ const setQ = (v) => ev(`(() => { const q = document.getElementById("q"); q.value
 const count = () => ev("document.querySelectorAll('#ledgerList .card').length");
 
 await send("Runtime.enable");
-await nav("http://localhost:8765/index.html");
+await nav(BASE + "index.html");
 await prep();
 
 check("기본 탭은 통화 대장", await ev("!document.getElementById('tab-ledger').hidden && document.getElementById('tab-convert').hidden"));
@@ -91,7 +92,7 @@ check("수정 저장 반영(번호 서식 포함)",
   (await ev("document.querySelector('#ledgerList .headline').textContent")) === "간병인 배치 문의");
 
 // 새로고침 후에도 남는지(IndexedDB)
-await nav("http://localhost:8765/index.html");
+await nav(BASE + "index.html");
 await prep();
 check("새로고침 후에도 유지", (await count()) === 2 && (await ev("document.querySelector('#ledgerList .headline').textContent")) === "간병인 배치 문의");
 
