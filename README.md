@@ -11,6 +11,20 @@ python -m http.server 8080      # http://localhost:8080
 배포: 이 저장소를 GitHub Pages로 서비스한다(main 브랜치 루트). 수정 후 `git push` 하면 1~2분 뒤 반영된다.
 모든 경로는 상대 경로라 `/저장소이름/` 하위 주소에서도 동작한다.
 
+## PC 변환 도구 (더 정확하고 빠른 변환, 무료)
+브라우저의 변환(small 모델)보다 **PC의 그래픽카드로 큰 모델(large-v3-turbo)** 을 돌리면 훨씬 정확하고 빠르다. 결과 파일을 앱이 불러와 AI 정리·대장 저장·일정 등록을 이어서 한다.
+- 도구: `tools/pc_transcribe.py` (faster-whisper). 녹음 파일이나 폴더를 주면 녹음 옆 `전사문` 폴더에 `.md`를 만든다. 이미 있으면 건너뛰고, 파일 하나가 실패해도 나머지는 계속한다.
+  ```
+  python tools/pc_transcribe.py "통화 녹음 홍길동_261203_121830.m4a"
+  python tools/pc_transcribe.py D:\녹음\통화          # 폴더 전체
+  ```
+  Windows에서는 `tools/transcribe-pc.bat`에 녹음 파일을 끌어다 놓아도 된다.
+- 필요한 것: `pip install faster-whisper` (그래픽카드를 쓰려면 `nvidia-cublas-cu12`, `nvidia-cudnn-cu12`). 모델은 이미 내려받았으면 인터넷을 쓰지 않는다(처음에는 약 1.6GB).
+- 앱에서: **변환 탭 → "PC에서 변환한 전사문 가져오기"** 에서 `.md`(또는 글만 있는 `.txt`)를 고른다. 같은 통화가 대장에 있으면 새 줄이 아니라 그 줄에 합쳐진다.
+- 실측(RTX 3070, 시험용 한국어 음성): 3분 5초 분량이 **9.3초**(실시간의 약 0.05배). 폰의 small(약 1.44배)이나 PC 브라우저 WebGPU small(약 0.4배)보다 훨씬 빠르다. 시험 음성은 깨끗한 TTS라 **실제 통화에서의 정확도는 별도 확인이 필요하다.**
+- **개인정보**: 변환 결과에는 통화 내용이 들어 있다. 이 저장소 폴더에 두지 말고(`.gitignore`가 `전사문/`을 막아 둠), 필요 없어지면 지운다.
+- 시험: `python -m unittest discover -s tools` (가짜 모델), 앱 쪽은 `node --test test/transcript-import.test.mjs`, 화면은 `node test/run-import-ui.mjs`.
+
 ## 통화 대장 (1단계)
 선택한 통화만 대장에 한 줄씩 쌓는다. **날짜·요일·시작시각·통화길이·상대방·전화번호는 파일에서 바로** 얻는다(변환·AI 불필요).
 요약·할 일·분류 등은 대장 카드에서 직접 적거나, 2단계에서 변환 결과로 채운다.
@@ -54,6 +68,7 @@ node test/run-e2e.mjs whisper-tiny   # 실제 Whisper 변환
 | gcal.js | 구글 캘린더 링크(길이 제한 처리) |
 | prompt.js | 종류별 AI 요약 프롬프트 |
 | mask.js | 전화·계좌번호 가리기 |
+| tools/pc_transcribe.py, transcript-import.js | PC(GPU) 변환 도구, 변환 결과 불러오기 |
 | ai-config.js / ai-client.js / ai-ui.js | AI 자동 정리 설정·호출(SDK는 필요할 때만 로드)·설정 화면 |
 | vendor/ | 공식 Anthropic SDK 고정 버전 번들(README 참고) |
 | manifest.json / sw.js / icon.svg | PWA |

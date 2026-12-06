@@ -8,6 +8,7 @@ import { fmtDateTime, fmtDate, parseInputValue } from "./datecalc.js";
 import { buildStructuredPrompt, parseAiResult, aiEventToCandidate } from "./ai-result.js";
 import { getStore, saveToLedger } from "./ledger-apply.js";
 import { loadAiSettings, monthSpendUsd } from "./ai-config.js";
+import { parseTranscriptFile, resolveKey } from "./transcript-import.js";
 import { buildIcs } from "./ics.js";
 import { downloadBlob } from "./export.js";
 
@@ -25,6 +26,36 @@ function newWorker() {
   if (worker) worker.terminate();
   worker = new Worker("./worker.js", { type: "module" });
 }
+
+// PC에서 변환한 전사문(.md/.txt)을 불러와 변환 없이 바로 AI 정리·대장 저장·일정 등록 카드를 만든다.
+$("importPick").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  const msg = $("importMsg");
+  if (!files.length) return;
+  msg.textContent = "읽는 중…";
+  const notes = [];
+  let n = 0;
+  try {
+    const keys = (await (await getStore()).getAll()).map((r) => r.key);
+    for (const f of files) {
+      const p = parseTranscriptFile(f.name, await f.text(), f.lastModified);
+      if (!p.text) { notes.push(`${f.name}: 전사문이 비어 있어 건너뜀`); continue; }
+      const { key, guessed } = resolveKey(p, keys);
+      if (guessed) notes.push(`${f.name}: 머리말이 없어 원래 녹음 이름을 "${key}"로 추정했습니다(대장에 같은 통화가 없었음)`);
+      addResult({
+        kind: p.kind, who: p.who, base: p.base,
+        file: { name: key, size: 0, lastModified: f.lastModified },
+        result: { text: p.text, duration: p.duration || 0, device: "pc", source: "PC에서 변환한 전사문", loadMs: 0, transcribeMs: 0, gpuNote: "" },
+      });
+      if (p.baseFrom.includes("확인 필요")) notes.push(`${key}: 기준 일시를 파일 수정일로 두었습니다. 카드에서 확인하세요`);
+      n++;
+    }
+  } catch (err) {
+    notes.push("읽지 못했습니다: " + err.message);
+  }
+  msg.textContent = `${n}건을 불러왔습니다. 아래 "결과"에서 이어서 정리하세요.` + (notes.length ? " " + notes.join(" / ") : "");
+  e.target.value = "";
+});
 
 $("files").addEventListener("change", (e) => {
   items = [...e.target.files].map((file, i) => {
@@ -177,9 +208,10 @@ export function addResult(it) {
     </div>`;
   card.querySelector("strong").textContent = `${it.kind === "call" ? "통화" : "일반"} · ${it.who ? it.who + " · " : ""}${it.file.name}`;
   card.querySelector(".copyPrompt").textContent = `자유 요약 프롬프트 복사 (${it.kind === "call" ? "통화" : "일반 녹음"})`;
-  card.querySelector(".muted").textContent =
-    `길이 ${fmtDur(r.duration)} · 모델 ${$("model").value} · ${r.device} · 모델 준비 ${(r.loadMs / 1000).toFixed(1)}초 · 변환 ${(r.transcribeMs / 1000).toFixed(1)}초 (실시간의 ${(r.transcribeMs / 1000 / r.duration).toFixed(2)}배)` +
-    (r.gpuNote ? ` · ※ ${r.gpuNote}` : "");
+  card.querySelector(".muted").textContent = r.source
+    ? `길이 ${r.duration ? fmtDur(r.duration) : "미상"} · ${r.source}` // 불러온 전사문: 이 앱에서 변환한 것이 아니라 속도·모델 정보가 없다
+    : `길이 ${fmtDur(r.duration)} · 모델 ${$("model").value} · ${r.device} · 모델 준비 ${(r.loadMs / 1000).toFixed(1)}초 · 변환 ${(r.transcribeMs / 1000).toFixed(1)}초 (실시간의 ${(r.transcribeMs / 1000 / r.duration).toFixed(2)}배)` +
+      (r.gpuNote ? ` · ※ ${r.gpuNote}` : "");
   const ta = card.querySelector("textarea");
   ta.value = r.text.trim();
   // 클립보드 접근이 막히면 전사문을 건드리지 않고 별도 상자에 내용을 띄워 직접 복사하게 한다.
@@ -277,7 +309,7 @@ export function addResult(it) {
   };
   const ledgerArgs = (ai) => ({
     file: { name: it.file.name, size: it.file.size, lastModified: it.file.lastModified },
-    kind: it.kind, base: it.base, duration: r.duration, ai,
+    kind: it.kind, base: it.base, duration: r.duration || null, ai,
   });
   // AI 결과(붙여넣은 답변이든 앱이 직접 받은 답변이든)를 대장에 저장하고 일정 카드를 갱신한다.
   const finishApply = async (ai, tail = "") => {

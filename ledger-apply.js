@@ -20,6 +20,7 @@ export async function saveToLedger({ file, kind, base, duration, ai }) {
     for (const k of ["name", "phone", "memo", ...AI_FIELDS]) rec[k] = old[k] || rec[k] || "";
     rec.createdAt = old.createdAt;
     if (old.ai) rec.ai = old.ai; // 이전 AI 사용 기록(횟수·비용)을 보존한다
+    if (rec.durationSec == null && old.durationSec != null) rec.durationSec = old.durationSec; // 불러온 전사문에 길이가 없으면 기존 길이를 지키지 않고 지우는 일을 막는다
     // 대장에서 날짜·시각을 직접 고친 기록은 그 값을 지킨다
     if (old.dateFrom === "edited") Object.assign(rec, { date: old.date, time: old.time, dateFrom: "edited" });
   }

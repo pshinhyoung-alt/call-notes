@@ -185,6 +185,13 @@
 
 
   <div class="card">
+    <strong>PC에서 변환한 전사문 가져오기</strong>
+    <div class="muted">PC 도구(<code>tools/pc_transcribe.py</code>)로 만든 <b>.md 파일</b>(또는 글만 있는 .txt)을 불러오면, 이 앱에서 변환하지 않고 바로 AI 정리·대장 저장·일정 등록을 할 수 있습니다. PC 도구는 그래픽카드로 훨씬 정확하고 빠르게 변환합니다.</div>
+    <input id="importPick" type="file" accept=".md,.txt,text/plain,text/markdown,*/*" multiple />
+    <div id="importMsg" class="muted"></div>
+  </div>
+
+  <div class="card">
     <label for="files">녹음 파일 선택 (여러 개 가능)</label>
     <input id="files" type="file" accept="audio/*,.m4a,.mp3,.wav,.amr,.3gp" multiple />
     <label for="model">모델</label>

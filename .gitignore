@@ -2,3 +2,11 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+# 통화 내용·녹음이 공개 저장소에 올라가지 않도록(PC 변환 도구의 결과 폴더, 녹음 파일)
+전사문/
+*.m4a
+*.mp3
+*.amr
+*.3gp
+*.aac
+__pycache__/
