@@ -1,20 +1,22 @@
 // 대장 내보내기: CSV(엑셀에서 한글이 깨지지 않도록 BOM 포함)와 .xlsx(외부 라이브러리 없이 직접 생성).
 import { fmtDuration, weekdayLabel } from "./ledger.js";
 
+// 폰에서 옆으로 넘겨 볼 때 중요한 열이 먼저 보이도록 앞쪽에 둔다. 앞의 FROZEN_COLS개 열(날짜·상대방)은 스크롤해도 고정한다.
+export const FROZEN_COLS = 2;
 export const COLUMNS = [
   ["날짜", (r) => r.date, 12],
+  ["상대방", (r) => r.name, 16],
   ["요일", (r) => weekdayLabel(r.date), 6],
   ["시작시각", (r) => r.time, 10],
-  ["통화길이", (r) => fmtDuration(r.durationSec), 12],
-  ["구분", (r) => (r.kind === "call" ? "통화" : "일반녹음"), 9],
-  ["상대방", (r) => r.name, 16],
-  ["전화번호", (r) => r.phone, 16],
   ["한 줄 요약", (r) => r.headline, 30],
+  ["전화번호", (r) => r.phone, 15],
+  ["통화길이", (r) => fmtDuration(r.durationSec), 11],
+  ["분류", (r) => r.category, 10],
   ["핵심 내용", (r) => r.summary, 50],
   ["할 일", (r) => r.todo, 30],
   ["일정", (r) => r.schedule, 24],
-  ["분류", (r) => r.category, 10],
   ["메모", (r) => r.memo, 24],
+  ["구분", (r) => (r.kind === "call" ? "통화" : "일반녹음"), 9],
   ["파일명", (r) => r.key, 36],
 ];
 
@@ -117,7 +119,9 @@ export function toXlsx(records, sheetName = "통화대장") {
       `<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>` +
       `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`)],
     ["xl/worksheets/sheet1.xml", xml(
-      `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+      `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0">` +
+      `<pane xSplit="${FROZEN_COLS}" ySplit="1" topLeftCell="${colName(FROZEN_COLS)}2" activePane="bottomRight" state="frozen"/>` +
+      `<selection pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight" activeCell="${colName(FROZEN_COLS)}2" sqref="${colName(FROZEN_COLS)}2"/></sheetView></sheetViews>` +
       `<cols>${cols}</cols><sheetData>${sheetRows}</sheetData></worksheet>`)],
   ]);
 }

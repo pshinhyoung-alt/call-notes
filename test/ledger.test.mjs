@@ -65,8 +65,9 @@ test("CSV: BOM, 따옴표·쉼표·줄바꿈 이스케이프", () => {
   const csv = toCsv([r]);
   assert.equal(csv.charCodeAt(0), 0xfeff);
   assert.ok(csv.includes('"그는 ""좋다""고 했다, 그리고\n떠났다"'));
-  assert.equal(toRows([r])[0][1], "요일");
-  assert.equal(toRows([r])[1][1], "목");
+  assert.deepEqual(toRows([r])[0].slice(0, 4), ["날짜", "상대방", "요일", "시작시각"]);
+  assert.equal(toRows([r])[1][2], "목");
+  assert.equal(toRows([r])[1][1], "가나다");
 });
 
 test("crc32 표준 값", () => assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926));
