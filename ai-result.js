@@ -30,6 +30,66 @@ export function buildStructuredPrompt({ kind, who, base, text }) {
   ].filter((l) => l !== null).join("\n");
 }
 
+// ---- 앱이 AI를 직접 부를 때 쓰는 입력(시스템 지침 + 사용자 메시지)과 JSON 스키마 ----
+export const CATEGORIES = ["업무", "병원", "계약", "가족", "기타"];
+
+// 구조화 출력(output_config.format)용 스키마. 모든 속성을 필수로 하고 추가 속성은 금지한다.
+export const AI_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    headline: { type: "string" },
+    summary: { type: "string" },
+    todo: { type: "array", items: { type: "string" } },
+    events: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          title: { type: "string" }, date: { type: "string" }, start: { type: "string" }, end: { type: "string" },
+          location: { type: "string" }, certain: { type: "boolean" },
+        },
+        required: ["title", "date", "start", "end", "location", "certain"],
+      },
+    },
+    category: { type: "string", enum: CATEGORIES },
+    person: { type: "string" },
+    phone: { type: "string" },
+    uncertain: { type: "array", items: { type: "string" } },
+  },
+  required: ["headline", "summary", "todo", "events", "category", "person", "phone", "uncertain"],
+};
+
+export const AI_SYSTEM_PROMPT = [
+  "당신은 통화 녹음을 음성 인식으로 옮긴 글을 읽고 업무용 통화 기록으로 정리하는 비서입니다.",
+  "전사문에는 음성 인식 오류가 섞여 있을 수 있습니다. 문맥으로 알아볼 수 있는 오류는 바로잡아 이해하되, 확신이 없는 부분은 지어내지 말고 \"uncertain\"에 적으세요.",
+  "",
+  "규칙:",
+  "- 전사문에 없는 내용은 만들지 않습니다. 모르는 값은 빈 문자열이나 빈 배열로 둡니다.",
+  "- headline: 40자 이내 한 줄 요약. summary: 핵심 내용을 3~6줄로(줄바꿈은 \\n).",
+  "- todo: 해야 할 일을 \"할 일 (담당 / 기한)\" 형태로. 없으면 빈 배열.",
+  "- events: 실제로 정해진 약속·예약·마감만 넣습니다. \"~했으면 좋겠다\", \"내일이라도 해 달라\" 같은 요청이나 가정은 넣지 않습니다.",
+  "  date는 YYYY-MM-DD, start/end는 HH:mm(24시간). 시각을 모르면 빈 문자열. \"내일\", \"다음 주 화요일\" 같은 표현은 사용자가 알려 준 기준 일시를 기준으로 실제 날짜로 바꿉니다.",
+  "  날짜·시각이 확실하지 않으면 certain을 false로 합니다.",
+  `- category: ${CATEGORIES.join(", ")} 중 가장 알맞은 하나.`,
+  "- person: 상대방 이름(전사문이나 안내에서 알 수 있을 때만). phone: 통화 중 상대방 번호가 언급된 경우만. \"[전화번호]\"처럼 가려진 값은 빈 문자열로 둡니다.",
+  "- uncertain: 전사 오류가 의심되거나 사람이 확인해야 하는 내용을 짧게.",
+].join("\n");
+
+export function buildAiMessages({ kind, who, base, text }) {
+  const label = KIND_LABEL[kind] || KIND_LABEL.memo;
+  const user = [
+    `종류: ${label}`,
+    `기준 일시(녹음 시작, 한국 시간): ${base.replace("T", " ")}`,
+    who ? `상대방(파일명): ${who}` : null,
+    "",
+    "[전사문]",
+    text.trim(),
+  ].filter((l) => l !== null).join("\n");
+  return { system: AI_SYSTEM_PROMPT, user };
+}
+
 const str = (v) => (typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim());
 const lines = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : str(v) ? [str(v)] : []);
 

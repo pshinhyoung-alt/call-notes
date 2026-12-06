@@ -7,6 +7,7 @@ import { maskSensitive } from "./mask.js";
 import { fmtDateTime, fmtDate, parseInputValue } from "./datecalc.js";
 import { buildStructuredPrompt, parseAiResult, aiEventToCandidate } from "./ai-result.js";
 import { saveToLedger } from "./ledger-apply.js";
+import { loadAiSettings } from "./ai-config.js";
 import { buildIcs } from "./ics.js";
 import { downloadBlob } from "./export.js";
 
@@ -147,7 +148,9 @@ export function addResult(it) {
       <button type="button" class="export sub">파일로 저장(.md)</button>
     </div>
     <h3 style="font-size:1rem;margin:16px 0 4px">대장에 정리하기</h3>
-    <div class="muted">① 위 "대장용 구조화 프롬프트 복사"(또는 아래 "AI 앱으로 공유") → ② AI 앱에 붙여넣기 → ③ AI의 답변(JSON)을 복사 → ④ 아래 "클립보드에서 붙여넣기" → ⑤ "대장에 반영"</div>
+    <div class="row"><button type="button" class="runAi">AI로 자동 정리 (대장 저장까지)</button></div>
+    <div class="muted">위쪽 'AI 자동 정리 설정'에서 API 키를 저장해 두면 한 번에 요약·할 일·일정이 대장에 들어갑니다. 전사문이 AI 서버로 전송됩니다.</div>
+    <div class="muted" style="margin-top:10px"><b>또는 직접 AI 앱으로:</b> ① 위 "대장용 구조화 프롬프트 복사"(또는 아래 "AI 앱으로 공유") → ② AI 앱에 붙여넣기 → ③ AI의 답변(JSON)을 복사 → ④ 아래 "클립보드에서 붙여넣기" → ⑤ "대장에 반영"</div>
     <div class="muted promptLen"></div>
     <div class="row">
       <button type="button" class="shareAi sub" hidden>AI 앱으로 공유</button>
@@ -264,19 +267,44 @@ export function addResult(it) {
     file: { name: it.file.name, size: it.file.size, lastModified: it.file.lastModified },
     kind: it.kind, base: it.base, duration: r.duration, ai,
   });
+  // AI 결과(붙여넣은 답변이든 앱이 직접 받은 답변이든)를 대장에 저장하고 일정 카드를 갱신한다.
+  const finishApply = async (ai, tail = "") => {
+    const { created } = await saveToLedger(ledgerArgs(ai));
+    if (ai.events.length) {
+      renderEvents(evBox, ai.events.map(aiEventToCandidate), ta, it);
+      card.querySelector(".evNote").textContent = `AI가 정리한 일정입니다(${ai.events.length}건). 내용을 확인한 뒤 등록하세요.`;
+    }
+    showSaved(created, (ai.events.length ? ` 일정 ${ai.events.length}건을 아래에 표시했습니다.` : "") + tail);
+  };
   card.querySelector(".applyAi").addEventListener("click", async () => {
     let ai;
     try { ai = parseAiResult(card.querySelector(".aiPaste").value); }
     catch (err) { msg.textContent = err.message; return; }
-    try {
-      const { created } = await saveToLedger(ledgerArgs(ai));
-      if (ai.events.length) {
-        renderEvents(evBox, ai.events.map(aiEventToCandidate), ta, it);
-        card.querySelector(".evNote").textContent = `AI가 정리한 일정입니다(${ai.events.length}건). 내용을 확인한 뒤 등록하세요.`;
-      }
-      showSaved(created, ai.events.length ? ` 일정 ${ai.events.length}건을 아래에 표시했습니다.` : "");
-    } catch (err) { msg.textContent = "대장 저장에 실패했습니다: " + err.message; }
+    try { await finishApply(ai); }
+    catch (err) { msg.textContent = "대장 저장에 실패했습니다: " + err.message; }
   });
+
+  // 앱이 직접 AI(Claude)에 보내 정리한다. SDK는 이 순간에만 불러온다.
+  let aiBusy = false;
+  const runAi = async ({ auto = false } = {}) => {
+    if (aiBusy) return;
+    const s = loadAiSettings();
+    if (!s.apiKey) { msg.textContent = "AI 자동 정리를 쓰려면 위쪽 'AI 자동 정리 설정'에서 API 키를 저장하세요."; return; }
+    if (!ta.value.trim()) { msg.textContent = "전사문이 비어 있어 정리할 내용이 없습니다."; return; }
+    aiBusy = true;
+    const btn = card.querySelector(".runAi");
+    btn.disabled = true;
+    msg.textContent = `${auto ? "자동으로 " : ""}AI가 정리하는 중… (보통 10~40초)`;
+    try {
+      const { summarizeTranscript } = await import("./ai-client.js");
+      const r = await summarizeTranscript({ apiKey: s.apiKey, model: s.model, kind: it.kind, who: it.who, base: it.base, text: ta.value, maskNumbers: s.mask });
+      const cost = r.usd == null ? "" : `, 약 $${r.usd.toFixed(3)}`;
+      await finishApply(r.ai, ` (AI: ${r.model}, 입력 ${r.usage.input_tokens.toLocaleString()}·출력 ${r.usage.output_tokens.toLocaleString()}토큰${cost})`);
+    } catch (err) {
+      msg.textContent = `AI 정리에 실패했습니다: ${err.message} — 아래의 AI 앱 방식으로도 정리할 수 있습니다.`;
+    } finally { aiBusy = false; btn.disabled = false; }
+  };
+  card.querySelector(".runAi").addEventListener("click", () => runAi());
   card.querySelector(".addLedger").addEventListener("click", async () => {
     try { const { created } = await saveToLedger(ledgerArgs({})); showSaved(created); }
     catch (err) { msg.textContent = "대장 저장에 실패했습니다: " + err.message; }
@@ -289,6 +317,11 @@ export function addResult(it) {
     downloadBlob(buildIcs(evs), `일정_${it.file.name.replace(/\.[^.]+$/, "")}.ics`, "text/calendar;charset=utf-8");
   });
   $("results").prepend(card);
+
+  // 자동 실행: 사용자가 설정에서 동의하고 키를 저장한 경우에만, 변환이 끝나는 대로 정리한다.
+  const s = loadAiSettings();
+  if (s.auto && s.consented && s.apiKey) runAi({ auto: true });
+  return { card, runAi };
 }
 
 function renderEvents(box, events, ta, it) {

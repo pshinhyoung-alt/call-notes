@@ -155,7 +155,30 @@
   </section>
 
   <section id="tab-convert" hidden>
-    <p class="muted">파일은 이 기기 안에서만 처리됩니다. 최초 1회 모델 파일만 내려받습니다. 짧은 통화(1~3분)로 먼저 시험하세요.</p>
+    <p class="muted">녹음 파일(음성)은 이 기기 안에서만 처리됩니다. 최초 1회 모델 파일만 내려받습니다. (아래 'AI 자동 정리'를 켜면 <b>변환된 글(전사문)만</b> AI 서버로 전송됩니다.)</p>
+
+    <details class="card" id="aiCard">
+      <summary><strong>AI 자동 정리 설정 (선택)</strong></summary>
+      <div class="warnbox">켜면 <b>전사문이 Anthropic(Claude)의 서버로 전송</b>되고 <b>API 사용료</b>가 본인 계정에 청구됩니다. 설정하지 않으면 아무것도 전송되지 않습니다. 녹음 파일 자체는 전송되지 않습니다.</div>
+      <ol class="muted" style="padding-left:1.2em;margin:6px 0">
+        <li><b>console.anthropic.com</b>에서 가입하고 <b>API 키</b>를 만든 뒤 크레딧을 충전합니다. (Claude 앱 구독과는 별도 요금입니다. 관리자 키가 아니라 일반 API 키를 쓰세요.)</li>
+        <li>아래에 키를 붙여 넣고 <b>"저장"</b> → <b>"연결 시험"</b>.</li>
+        <li>변환 결과 카드의 <b>"AI로 자동 정리"</b> 한 번으로 요약·할 일·일정이 대장에 저장됩니다. 원하면 <b>자동 실행</b>도 켤 수 있습니다.</li>
+      </ol>
+      <label for="aiKey">API 키 (이 폰의 브라우저에만 저장, 화면에는 가려서 표시)</label>
+      <input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-…" />
+      <label for="aiModel">모델</label>
+      <select id="aiModel"></select>
+      <div class="muted" id="aiCost">통화 1건(약 10분) 비용 대략: Opus 약 $0.03~0.1, Sonnet 약 $0.02~0.05, Haiku 약 $0.002~0.005 (통화 길이에 따라 다르며 가격은 바뀔 수 있습니다).</div>
+      <label><input id="aiMask" type="checkbox" checked /> AI로 보낼 때 전화번호·계좌번호 형식은 가리기 (권장)</label>
+      <label><input id="aiAuto" type="checkbox" /> 변환이 끝나면 <b>자동으로</b> AI 정리하고 대장에 저장</label>
+      <div class="row">
+        <button id="aiSave" type="button" class="sub">저장</button>
+        <button id="aiTest" type="button" class="sub">연결 시험</button>
+        <button id="aiForget" type="button" class="sub">키 지우기</button>
+      </div>
+      <div id="aiSettingsMsg" class="muted"></div>
+    </details>
 
 
   <div class="card">
@@ -192,6 +215,7 @@
 
   <script type="module" src="app.js"></script>
   <script type="module" src="ledger-ui.js"></script>
+  <script type="module" src="ai-ui.js"></script>
   <script>
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   </script>

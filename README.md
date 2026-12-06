@@ -25,6 +25,7 @@ python -m http.server 8080      # http://localhost:8080
 - **PDF 보고서:** 검색으로 걸러진 항목(또는 한 통화)을 인쇄 화면으로 열어 "PDF로 저장".
 - **녹음 없이 직접 추가:** 파일 없이 날짜·시각(기본: 지금)·상대방·번호·통화시간·요약 등을 직접 입력해 대장에 추가한다. 연락처를 가져와 두었으면 이름으로 번호를 채운다.
 - **AI 답변 편의:** 끝 쉼표·주석·스마트 따옴표가 섞인 JSON도 자동 보정, "클립보드에서 붙여넣기", 폰의 "AI 앱으로 공유"(지원 브라우저만), 프롬프트 길이 안내.
+- **AI 자동 정리(선택, 기본 꺼짐):** 변환 탭 위쪽의 설정에 본인의 Anthropic API 키를 저장하면, 결과 카드의 "AI로 자동 정리" 한 번(또는 변환 직후 자동 실행)으로 요약·할 일·일정·분류가 대장에 저장된다. 키는 이 폰의 브라우저(localStorage)에만 저장되고, 전사문이 `api.anthropic.com`으로 전송된다(번호·계좌 형식은 기본으로 가려서). 설정 전에는 아무것도 전송하지 않는다. 공식 SDK 1.12.0을 `vendor/`에 묶어 쓰며 AI를 실제로 쓸 때만 불러온다. 모델은 Opus 5.5(기본)/Sonnet 5.5/Haiku 5.5 중 선택. 응답은 구조화 출력(JSON 스키마)으로 받고, 안전 정책 거부 시 서버 대체(Opus·Sonnet)를 켠다. 시험은 가짜 서버로 요청 형식·오류를 확인했고, 진짜 서버에는 **가짜 키로 보내 401 응답이 오는지**(브라우저 직접 호출 허용 여부)만 확인했다. 진짜 키로 정리가 끝까지 되는지는 사용자가 한 번 시험해야 확인된다.
 - **구글 시트로 보내기(선택, 기본 꺼짐):** 사용자가 자기 시트에 Apps Script를 붙여 만든 웹 앱 주소로만, 직접 "보내기"를 누를 때만 전송한다. 같은 통화(파일명 열)는 새 줄이 아니라 기존 줄을 갱신한다. 앱 안에서 토큰 생성·스크립트 코드 복사를 지원한다. 주소는 `script.google.com/macros/s/…/exec` 형식만 허용한다.
   - 시험은 구글 없이 **실제 Apps Script 코드를 가짜 시트 환경에서 실행**해 확인했다(`test/sheets.test.mjs`). 실제 구글과의 통신(CORS 응답 등)은 사용자 계정에서 한 번 시험해야 확인된다.
 
@@ -32,10 +33,11 @@ python -m http.server 8080      # http://localhost:8080
 ```
 node --test test/*.test.mjs   # 일정 파서·날짜·캘린더·마스킹·대장·내보내기·ICS·연락처·AI 결과·보고서·구글 시트
 ```
-Chrome 화면 점검(로컬 서버를 8765 포트에서 먼저 띄운 뒤):
+Chrome 화면 점검(먼저 `node test/serve.mjs`로 8765 포트에 시험용 서버를 띄운 뒤):
 ```
 node test/run-ledger-ui.mjs <폴더>   # 1단계: 통화 대장 화면 전체, 내보낸 파일 저장
 node test/run-stage2-ui.mjs <폴더>   # 2단계: 연락처, AI 답변 반영, .ics, PDF
+node test/run-ai-ui.mjs             # AI 자동 정리(가짜 API로 요청·화면 반응 확인)
 node test/run-e2e.mjs whisper-tiny   # 실제 Whisper 변환
 ```
 `test/smoke.html`은 변환 탭 결과 카드 점검용(가짜 데이터)이다.
@@ -52,6 +54,8 @@ node test/run-e2e.mjs whisper-tiny   # 실제 Whisper 변환
 | gcal.js | 구글 캘린더 링크(길이 제한 처리) |
 | prompt.js | 종류별 AI 요약 프롬프트 |
 | mask.js | 전화·계좌번호 가리기 |
+| ai-config.js / ai-client.js / ai-ui.js | AI 자동 정리 설정·호출(SDK는 필요할 때만 로드)·설정 화면 |
+| vendor/ | 공식 Anthropic SDK 고정 버전 번들(README 참고) |
 | manifest.json / sw.js / icon.svg | PWA |
 
 ## 실제 변환 점검 (PC, Chrome headless, WASM)
