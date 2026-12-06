@@ -64,7 +64,7 @@ const TEXT = "내일 오전 10시에 강남역에서 계약서 확인하기로 �
 
 // ===== 1. 설정 전: 아무것도 전송되지 않는다 =====
 check("처음에는 SDK 파일을 불러오지 않음(앱 시작에 영향 없음)", !(await ev("performance.getEntriesByType('resource').some((e) => e.name.includes('anthropic-sdk'))")));
-check("모델 선택 3개", (await ev("document.querySelectorAll('#aiModel option').length")) === 3 && (await ev("document.getElementById('aiModel').value")) === "claude-opus-5-5");
+check("모델 선택 3개, 기본은 가장 저렴한 Haiku", (await ev("document.querySelectorAll('#aiModel option').length")) === 3 && (await ev("document.getElementById('aiModel').value")) === "claude-haiku-5-5");
 await addCard("통화 홍길동상사_261203_121830.m4a", TEXT);
 await sleep(700);
 check("설정 없이 변환 결과가 나와도 AI 요청 없음", (await reqCount()) === 0);
@@ -86,7 +86,7 @@ await ev("document.getElementById('aiModel').value = 'claude-haiku-5-5'; documen
 await sleep(1500);
 check("연결 시험 통과(요청 1번, 작은 요청)", (await reqCount()) === 1 && (await ev("window.__reqs[0].body.max_tokens")) === 64 && (await ev("document.getElementById('aiSettingsMsg').textContent")).includes("연결되었습니다"), await ev("document.getElementById('aiSettingsMsg').textContent"));
 check("SDK는 이때 비로소 불러옴", await ev("performance.getEntriesByType('resource').some((e) => e.name.includes('anthropic-sdk'))"));
-await ev("document.getElementById('aiModel').value = 'claude-opus-5-5'; document.getElementById('aiSave').click(); window.__reqs.length = 0; 0");
+await ev("document.getElementById('aiModel').value = 'claude-opus-5-5'; document.getElementById('aiSave').click(); window.__reqs.length = 0; 0"); // 이후 시험은 Opus 기준
 
 // ===== 3. 버튼으로 정리 =====
 await ev("document.querySelector('#results .runAi').click()");
@@ -133,6 +133,39 @@ await sleep(200);
 await addCard("통화 다라마상사_261203_140000.m4a", "금요일에 다시 연락드립니다.");
 await sleep(1000);
 check("자동 실행을 끄면 요청 없음", (await reqCount()) === 0 && (await ev("JSON.parse(localStorage.getItem('call-notes:ai')).auto")) === false);
+
+// ===== 5b. 월 비용 한도 =====
+check("한도 입력칸 기본값 1달러", (await ev("document.getElementById('aiLimit').value")) === "1");
+await ev("document.getElementById('aiLimit').value = '0.01'; document.getElementById('aiSave').click(); window.__reqs.length = 0; window.__confirmCalls = 0; window.confirm = () => { window.__confirmCalls++; return false; }; 0");
+await sleep(200);
+check("한도 저장", (await ev("JSON.parse(localStorage.getItem('call-notes:ai')).monthlyLimitUsd")) === 0.01);
+await ev("document.getElementById('aiAuto').click(); 0"); // 자동 실행 다시 켜기 (확인창은 false라 켜지지 않음)
+await ev("(() => { const s = JSON.parse(localStorage.getItem('call-notes:ai')); s.auto = true; s.consented = true; localStorage.setItem('call-notes:ai', JSON.stringify(s)); })()");
+await addCard("통화 마바사상사_261203_150000.m4a", "다음 주 월요일에 방문합니다.");
+await sleep(1200);
+check("한도 초과: 자동 정리는 건너뛰고 안내", (await reqCount()) === 0 && (await ev("document.querySelector('#results .card .aiMsg').textContent")).includes("한도($0.01)에 도달"), await ev("document.querySelector('#results .card .aiMsg').textContent"));
+await ev("window.__confirmCalls = 0; document.querySelector('#results .card .runAi').click()");
+await sleep(800);
+check("한도 초과: 직접 누르면 확인을 묻고, 거절하면 요청 없음", (await ev("window.__confirmCalls")) === 1 && (await reqCount()) === 0);
+await ev("window.confirm = () => true; document.querySelector('#results .card .runAi').click(); 0");
+await sleep(2500);
+check("한도 초과: 확인하면 계속 진행", (await reqCount()) === 1);
+await ev("document.getElementById('aiLimit').value = '0'; document.getElementById('aiSave').click(); window.__reqs.length = 0; 0");
+await ev("(() => { const s = JSON.parse(localStorage.getItem('call-notes:ai')); s.auto = true; s.consented = true; localStorage.setItem('call-notes:ai', JSON.stringify(s)); })()"); // 저장이 자동 실행 표시를 덮었으므로 다시 켬
+await addCard("통화 아자차상사_261203_160000.m4a", "내일 오후 3시에 뵙겠습니다.");
+await sleep(2500);
+check("한도 0(제한 없음): 자동 정리 진행", (await reqCount()) === 1);
+
+// ===== 5c. 다른 AI로 넘기기(Claude / ChatGPT / Gemini 열기) =====
+await ev("window.__opened = []; window.__clip2 = []; window.open = (u) => { window.__opened.push(u); return null; }; navigator.clipboard.writeText = (t) => { window.__clip2.push(t); return Promise.resolve(); }; window.alert = () => {}; 0");
+const reqsBeforeOpen = await reqCount();
+await ev("document.querySelectorAll('#results .card')[0].querySelectorAll('.openAi')[1].click()"); // ChatGPT
+await sleep(300);
+check("ChatGPT 열기: 새 탭 주소 + 프롬프트 복사", (await ev("window.__opened[0]")) === "https://chatgpt.com/" && (await ev("window.__clip2[0] || ''")).includes('"headline"'));
+await ev("document.querySelectorAll('#results .card')[0].querySelectorAll('.openAi')[2].click(); document.querySelectorAll('#results .card')[0].querySelectorAll('.openAi')[0].click()");
+await sleep(300);
+check("Gemini·Claude 열기 주소", (await ev("window.__opened.slice(1).join()")) === "https://gemini.google.com/app,https://claude.ai/new");
+check("열기 버튼은 API 요청을 보내지 않음(복사만)", (await reqCount()) === reqsBeforeOpen, `전 ${reqsBeforeOpen} / 후 ${await reqCount()}`);
 
 // ===== 6. 키 지우기 =====
 await ev("document.getElementById('aiForget').click()");

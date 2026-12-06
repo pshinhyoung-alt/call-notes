@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { MAX_TRANSCRIPT_CHARS, MODELS, estimateUsd, summarizeTranscript, testConnection } from "../ai-client.js";
 import { AI_SCHEMA, buildAiMessages, CATEGORIES } from "../ai-result.js";
+import { DEFAULT_MODEL, DEFAULT_MONTHLY_LIMIT_USD, monthSpendUsd } from "../ai-config.js";
 
 // ---- 실제 API 흉내(가짜 서버). 진짜 키·진짜 서버는 쓰지 않는다. ----
 let server, baseURL;
@@ -150,9 +151,25 @@ test("스키마·모델 표·비용 계산", () => {
   assert.deepEqual(AI_SCHEMA.required.slice().sort(), Object.keys(AI_SCHEMA.properties).sort(), "모든 속성이 필수여야 함");
   assert.equal(AI_SCHEMA.additionalProperties, false);
   assert.deepEqual(AI_SCHEMA.properties.category.enum, CATEGORIES);
-  assert.deepEqual(MODELS.map((m) => m.id), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  assert.deepEqual(MODELS.map((m) => m.id).sort(), ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]);
+  assert.equal(DEFAULT_MODEL, "claude-haiku-5-5", "비용을 위해 가장 저렴한 모델이 기본");
+  assert.equal(DEFAULT_MONTHLY_LIMIT_USD, 1);
   assert.equal(estimateUsd("claude-haiku-5-5", { input_tokens: 1_000_000, output_tokens: 1_000_000 }), 0.6);
   assert.equal(estimateUsd("없는모델", { input_tokens: 1 }), null);
   const m = buildAiMessages({ kind: "memo", who: "", base: "2026-12-03T12:18", text: " 본문 " });
   assert.ok(m.user.includes("종류: 일반 녹음") && !m.user.includes("상대방(파일명)") && m.user.endsWith("본문"));
+});
+
+test("이번 달 AI 사용액: 한국 시간 월 경계, AI 기록 없는 줄은 무시", () => {
+  const kst = (y, mo, d, h, mi) => Date.UTC(y, mo - 1, d, h - 9, mi); // 한국 시각 → UTC ms
+  const recs = [
+    { ai: { usd: 0.5, at: kst(2026, 12, 1, 0, 30) } },   // 12월 1일 00:30 KST(=11월 30일 UTC) → 12월
+    { ai: { usd: 0.25, at: kst(2026, 11, 30, 23, 59) } }, // 11월 → 이번 달(12월) 아님
+    { ai: { usd: 0.125, at: kst(2026, 12, 20, 12, 0) } },
+    { headline: "AI 안 쓴 기록" },
+    { ai: { usd: 9, at: 0 } },
+  ];
+  assert.equal(monthSpendUsd(recs, kst(2026, 12, 6, 12, 0)), 0.625);
+  assert.equal(monthSpendUsd(recs, kst(2026, 11, 30, 23, 0)), 0.25);
+  assert.equal(monthSpendUsd([], Date.now()), 0);
 });

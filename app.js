@@ -6,8 +6,8 @@ import { buildGcalUrl } from "./gcal.js";
 import { maskSensitive } from "./mask.js";
 import { fmtDateTime, fmtDate, parseInputValue } from "./datecalc.js";
 import { buildStructuredPrompt, parseAiResult, aiEventToCandidate } from "./ai-result.js";
-import { saveToLedger } from "./ledger-apply.js";
-import { loadAiSettings } from "./ai-config.js";
+import { getStore, saveToLedger } from "./ledger-apply.js";
+import { loadAiSettings, monthSpendUsd } from "./ai-config.js";
 import { buildIcs } from "./ics.js";
 import { downloadBlob } from "./export.js";
 
@@ -155,6 +155,12 @@ export function addResult(it) {
     <div class="row">
       <button type="button" class="shareAi sub" hidden>AI 앱으로 공유</button>
     </div>
+    <div class="row">
+      <button type="button" class="openAi sub" data-url="https://claude.ai/new">Claude에서 열기</button>
+      <button type="button" class="openAi sub" data-url="https://chatgpt.com/">ChatGPT에서 열기</button>
+      <button type="button" class="openAi sub" data-url="https://gemini.google.com/app">Gemini에서 열기</button>
+    </div>
+    <div class="muted">누르면 프롬프트를 복사하고 해당 AI 사이트를 새 탭으로 엽니다. 붙여넣기만 하면 됩니다. 한 곳의 사용 한도가 차면 다른 곳으로 넘어가세요.</div>
     <textarea class="aiPaste" style="min-height:90px" placeholder="여기에 AI 답변을 붙여넣으세요"></textarea>
     <div class="row">
       <button type="button" class="pasteClip sub">클립보드에서 붙여넣기</button>
@@ -232,6 +238,12 @@ export function addResult(it) {
   ta.addEventListener("input", updateLen);
   updateLen();
 
+  // 선택한 AI 사이트를 새 탭으로 열고 프롬프트를 복사한다(자동 전송이 아니라 사용자가 붙여넣는다). 창은 사용자 동작 직후 바로 연다.
+  card.querySelectorAll(".openAi").forEach((b) => b.addEventListener("click", () => {
+    window.open(b.dataset.url, "_blank", "noopener");
+    copy(structured());
+  }));
+
   // 폰의 공유 기능으로 AI 앱(ChatGPT 등)에 바로 보낸다. 지원하지 않는 브라우저에서는 버튼을 숨긴다.
   const shareBtn = card.querySelector(".shareAi");
   if (navigator.share) {
@@ -291,6 +303,17 @@ export function addResult(it) {
     const s = loadAiSettings();
     if (!s.apiKey) { msg.textContent = "AI 자동 정리를 쓰려면 위쪽 'AI 자동 정리 설정'에서 API 키를 저장하세요."; return; }
     if (!ta.value.trim()) { msg.textContent = "전사문이 비어 있어 정리할 내용이 없습니다."; return; }
+    // 월 비용 한도: 넘으면 자동 실행은 건너뛰고, 직접 누른 경우에는 확인을 받는다.
+    const limit = Number(s.monthlyLimitUsd);
+    if (limit > 0) {
+      const used = monthSpendUsd(await (await getStore()).getAll());
+      if (used >= limit) {
+        const note = `이번 달 AI 비용이 설정한 한도($${limit})에 도달했습니다(추정 약 $${used.toFixed(3)}).`;
+        if (auto) { msg.textContent = `${note} 자동 정리를 건너뛰었습니다. 이 카드의 "AI로 자동 정리"를 직접 누르면 계속할 수 있습니다.`; return; }
+        if (!confirm(`${note}
+그래도 계속할까요?`)) return;
+      }
+    }
     aiBusy = true;
     const btn = card.querySelector(".runAi");
     btn.disabled = true;

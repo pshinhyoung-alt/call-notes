@@ -169,7 +169,10 @@
       <input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-…" />
       <label for="aiModel">모델</label>
       <select id="aiModel"></select>
-      <div class="muted" id="aiCost">통화 1건(약 10분) 비용 대략: Opus 약 $0.03~0.1, Sonnet 약 $0.02~0.05, Haiku 약 $0.002~0.005 (통화 길이에 따라 다르며 가격은 바뀔 수 있습니다).</div>
+      <div class="muted" id="aiCost">통화 1건(약 10분) 비용 대략: Haiku 약 $0.002~0.005, Sonnet 약 $0.02~0.05, Opus 약 $0.03~0.1 (통화 길이에 따라 다르며 가격은 바뀔 수 있습니다).</div>
+      <label for="aiLimit">이번 달 AI 비용 한도 (USD, 0이면 제한 없음)</label>
+      <input id="aiLimit" type="number" min="0" step="0.5" inputmode="decimal" value="1" />
+      <div class="muted">한도에 도달하면 자동 정리는 멈추고, 직접 누르면 계속할지 확인합니다. 앱이 기록한 추정치 기준이며 정확한 청구액은 Console에서 확인하세요.</div>
       <label><input id="aiMask" type="checkbox" checked /> AI로 보낼 때 전화번호·계좌번호 형식은 가리기 (권장)</label>
       <label><input id="aiAuto" type="checkbox" /> 변환이 끝나면 <b>자동으로</b> AI 정리하고 대장에 저장</label>
       <div class="row">

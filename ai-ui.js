@@ -1,5 +1,5 @@
 // 'AI 자동 정리' 설정 카드. 설정하기 전에는 아무것도 전송하지 않는다.
-import { MODELS, clearAiSettings, loadAiSettings, saveAiSettings } from "./ai-config.js"; // SDK 없이 가벼운 설정 모듈만 시작할 때 불러온다
+import { DEFAULT_MONTHLY_LIMIT_USD, MODELS, clearAiSettings, loadAiSettings, saveAiSettings } from "./ai-config.js"; // SDK 없이 가벼운 설정 모듈만 시작할 때 불러온다
 
 const $ = (id) => document.getElementById(id);
 const msg = (t) => { $("aiSettingsMsg").textContent = t; };
@@ -18,9 +18,12 @@ const s0 = loadAiSettings();
 $("aiKey").value = s0.apiKey;
 $("aiModel").value = MODELS.some((m) => m.id === s0.model) ? s0.model : MODELS[0].id;
 $("aiMask").checked = s0.mask;
+$("aiLimit").value = String(s0.monthlyLimitUsd);
 $("aiAuto").checked = s0.auto && s0.consented;
 
-const current = () => ({ ...loadAiSettings(), apiKey: $("aiKey").value.trim(), model: $("aiModel").value, mask: $("aiMask").checked, auto: $("aiAuto").checked });
+// 한도 입력: 비우거나 잘못 입력하면 기본값, 0이면 제한 없음
+const limitValue = () => { const v = parseFloat($("aiLimit").value); return Number.isFinite(v) && v >= 0 ? v : DEFAULT_MONTHLY_LIMIT_USD; };
+const current = () => ({ ...loadAiSettings(), apiKey: $("aiKey").value.trim(), model: $("aiModel").value, mask: $("aiMask").checked, auto: $("aiAuto").checked, monthlyLimitUsd: limitValue() });
 
 // 자동 실행은 처음 켤 때 한 번 분명히 동의를 받는다.
 $("aiAuto").addEventListener("change", () => {
@@ -59,6 +62,6 @@ $("aiTest").addEventListener("click", async () => {
 $("aiForget").addEventListener("click", () => {
   if (!confirm("저장된 API 키와 AI 설정을 지울까요? (이미 대장에 저장된 내용은 그대로 남습니다.)")) return;
   clearAiSettings();
-  $("aiKey").value = ""; $("aiAuto").checked = false; $("aiMask").checked = true; $("aiModel").value = MODELS[0].id;
+  $("aiKey").value = ""; $("aiLimit").value = String(DEFAULT_MONTHLY_LIMIT_USD); $("aiAuto").checked = false; $("aiMask").checked = true; $("aiModel").value = MODELS[0].id;
   msg("설정을 지웠습니다.");
 });
