@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><base href="../"><title>E2E</title></head><body><pre id="out">running</pre>
+<script type="module">
+import { decodeTo16kMono } from "./audio.js";
+import { parseSchedules } from "./parse-schedule.js";
+const out = document.getElementById("out");
+const log = (s) => { out.textContent += "\n" + s; };
+try {
+  const model = new URLSearchParams(location.search).get("model") || "whisper-tiny";
+  const blob = await (await fetch("test/sample-ko.wav")).blob();
+  const file = new File([blob], "sample-ko.wav");
+  const { pcm, duration } = await decodeTo16kMono(file);
+  log(`decoded ${duration.toFixed(1)}s, samples=${pcm.length}`);
+  const w = new Worker("./worker.js", { type: "module" });
+  const res = await new Promise((resolve, reject) => {
+    w.onmessage = (e) => { const m = e.data;
+      if (m.type === "chunk") log(`chunk ${m.done}/${m.total}`);
+      if (m.type === "info") log("info: " + m.message);
+      if (m.type === "done") resolve(m); if (m.type === "error") reject(new Error(m.message)); };
+    w.onerror = (e) => reject(new Error("worker error: " + e.message));
+    w.postMessage({ model, wantGpu: new URLSearchParams(location.search).get("gpu")==="1", pcm, duration }, [pcm.buffer]);
+  });
+  log(`TEXT: ${res.text}`);
+  log(`gpuNote=${res.gpuNote||""}`); log(`device=${res.device} load=${(res.loadMs/1000).toFixed(1)}s transcribe=${(res.transcribeMs/1000).toFixed(1)}s`);
+  log("SCHEDULES: " + JSON.stringify(parseSchedules(res.text, {y:2026,mo:12,d:6,hh:10,mi:0}).map(r=>[r.title,r.start&&`${r.start.mo}/${r.start.d} ${r.start.hh}:${r.start.mi}`,r.confidence])));
+  log("E2E-OK");
+} catch (e) { log("E2E-FAIL " + e.message); }
+</script></body></html>

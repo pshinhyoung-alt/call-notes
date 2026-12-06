@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>call-notes 통화 대장</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#2f6fed" />
+  <style>
+    :root { --bg:#f6f7f9; --fg:#1d2330; --muted:#667085; --card:#fff; --line:#d9dde5; --accent:#2f6fed; --bad:#c0392b; --ok:#1f8f4e; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#14171d; --fg:#e8ebf0; --muted:#98a2b3; --card:#1d222b; --line:#323946; --accent:#6c9bff; --bad:#ff7b6b; --ok:#58d08a; }
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, "Noto Sans KR", sans-serif; max-width:720px; margin-inline:auto; }
+    h1 { font-size:1.25rem; margin:0 0 4px; }
+    h2 { font-size:1rem; margin:20px 0 8px; }
+    .muted { color:var(--muted); font-size:.875rem; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:8px 0; }
+    label { display:block; margin:8px 0 2px; font-size:.875rem; color:var(--muted); }
+    input[type=datetime-local], select, textarea, input[type=text] { width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); font:inherit; }
+    textarea { min-height:160px; }
+    button { padding:10px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+    button.sub { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+    button:disabled { opacity:.5; cursor:default; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+    .st-done { color:var(--ok); } .st-fail { color:var(--bad); }
+    progress { width:100%; height:10px; }
+    .tabs { display:flex; gap:8px; margin:0 0 12px; }
+    .tabs button { background:transparent; color:var(--accent); border:1px solid var(--accent); flex:1; }
+    .tabs button[aria-selected="true"] { background:var(--accent); color:#fff; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .chip { display:inline-block; font-size:.75rem; padding:1px 8px; border-radius:99px; border:1px solid var(--line); color:var(--muted); margin-left:4px; }
+    .chip.warn { color:var(--bad); border-color:var(--bad); }
+    details > summary { cursor:pointer; padding:4px 0; }
+    .rec-head { font-weight:600; }
+    .warnbox { border-left:3px solid var(--bad); padding:6px 10px; margin:8px 0; font-size:.875rem; }
+    [hidden] { display:none !important; }
+    #print-area { display:none; }
+    @media print {
+      body > *:not(#print-area) { display:none !important; }
+      #print-area { display:block !important; }
+      html, body { background:#fff !important; color:#000 !important; padding:0; max-width:none; font-size:11pt; }
+      #print-area h1 { font-size:18pt; margin:0 0 2pt; }
+      .rpt-meta { color:#444; font-size:9pt; margin-bottom:10pt; }
+      .rpt-rec { break-inside:avoid; border-top:1px solid #888; padding:8pt 0; }
+      .rpt-rec h2 { font-size:12pt; margin:0 0 2pt; }
+      .rpt-sub { color:#333; font-size:10pt; margin-bottom:4pt; }
+      .rpt-rec table { width:100%; border-collapse:collapse; }
+      .rpt-rec th { width:16%; text-align:left; vertical-align:top; padding:2pt 6pt 2pt 0; color:#333; font-weight:600; }
+      .rpt-rec td { padding:2pt 0; white-space:pre-wrap; }
+      .rpt-empty { color:#666; font-size:10pt; }
+    }
+    .notice { border-left:3px solid var(--accent); padding:6px 10px; margin:12px 0; font-size:.875rem; }
+  </style>
+</head>
+<body>
+    <h1>통화 대장 · 녹음 변환</h1>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tabLedgerBtn" aria-selected="true">통화 대장</button>
+    <button type="button" role="tab" id="tabConvertBtn" aria-selected="false">변환(전사·일정)</button>
+  </div>
+
+  <section id="tab-ledger">
+    <div class="card">
+      <strong>통화 추가</strong>
+      <div class="muted">고른 파일에서 날짜·요일·시각·길이·상대방·전화번호를 바로 읽어 대장에 한 줄씩 넣습니다. 변환이나 AI는 필요 없습니다.</div>
+      <label for="ledgerPick">녹음 파일 선택 (여러 개 가능)</label>
+      <input id="ledgerPick" type="file" accept="audio/*,.m4a,.mp3,.wav,.amr,.3gp" multiple />
+      <div id="pending"></div>
+      <div class="row"><button id="addBtn" type="button" hidden>선택한 통화를 대장에 추가</button></div>
+    </div>
+
+    <h2>대장 <span id="countLabel" class="muted"></span></h2>
+    <div id="storeWarn" class="warnbox" hidden>이 브라우저는 저장소를 쓸 수 없어 <b>이번 접속 동안만</b> 기록이 유지됩니다. 닫기 전에 엑셀이나 백업 파일로 내보내세요.</div>
+    <input id="q" type="text" placeholder="검색 (이름, 번호, 요약, 날짜 …)" />
+    <div class="row">
+      <button id="xlsxBtn" type="button">엑셀(.xlsx) 저장</button>
+      <button id="csvBtn" type="button" class="sub">CSV 저장</button>
+      <button id="pdfBtn" type="button" class="sub">PDF 보고서</button>
+    </div>
+    <div class="muted" style="margin-top:4px">엑셀·CSV·PDF는 위 검색으로 걸러진 항목만 내보냅니다. PDF는 인쇄 화면이 열리면 "PDF로 저장"을 고르세요.</div>
+    <div id="ledgerList"></div>
+
+    <div class="card">
+      <strong>연락처로 전화번호 채우기</strong>
+      <div class="muted">삼성 통화 파일명에는 저장된 연락처 이름만 있고 번호가 없을 수 있습니다. 구글 연락처에서 내보낸 CSV를 한 번 가져오면, 이름이 같은 통화의 번호를 채웁니다. 연락처는 이 폰 안에만 저장되고 서버로 보내지 않습니다.</div>
+      <input id="contactsPick" type="file" accept=".csv,text/csv" hidden />
+      <div class="row">
+        <button id="contactsBtn" type="button" class="sub">연락처 CSV 가져오기</button>
+        <button id="fillBtn" type="button" class="sub">번호 비어 있는 기록에 채우기</button>
+        <button id="contactsClearBtn" type="button" class="sub">가져온 연락처 지우기</button>
+      </div>
+      <div id="contactsMsg" class="muted"></div>
+    </div>
+
+    <div class="card">
+      <strong>백업 · 복원</strong>
+      <div class="muted">대장은 이 폰의 브라우저 안에만 저장됩니다. 사이트 데이터를 지우거나 브라우저를 초기화하면 사라지니 가끔 백업 파일을 만들어 두세요.</div>
+      <div class="row">
+        <button id="backupBtn" type="button" class="sub">백업 파일 만들기</button>
+        <input id="restorePick" type="file" accept="application/json,.json" hidden />
+        <button id="restoreBtn" type="button" class="sub">백업에서 복원</button>
+      </div>
+      <div id="backupMsg" class="muted"></div>
+    </div>
+    <div class="notice">대장에는 이름·전화번호가 들어 있습니다. 엑셀·백업 파일을 다른 사람과 공유하거나 클라우드에 올릴 때 주의하세요.</div>
+  </section>
+
+  <section id="tab-convert" hidden>
+    <p class="muted">파일은 이 기기 안에서만 처리됩니다. 최초 1회 모델 파일만 내려받습니다. 짧은 통화(1~3분)로 먼저 시험하세요.</p>
+
+
+  <div class="card">
+    <label for="files">녹음 파일 선택 (여러 개 가능)</label>
+    <input id="files" type="file" accept="audio/*,.m4a,.mp3,.wav,.amr,.3gp" multiple />
+    <label for="model">모델</label>
+    <select id="model">
+      <option value="whisper-tiny">tiny (가장 빠름, 정확도 낮음)</option>
+      <option value="whisper-base">base (빠름, 실제 통화엔 오인식 많음)</option>
+      <option value="whisper-small" selected>small (권장: 정확, 실시간의 약 1.5배)</option>
+    </select>
+    <label><input id="gpu" type="checkbox" /> WebGPU 사용 시도 (실험적: 속도 이득이 작고 일부 폰에선 결과가 깨질 수 있어 끄는 것을 권장)</label>
+  </div>
+
+  <h2>파일 목록</h2>
+  <div id="list" class="muted">선택된 파일이 없습니다.</div>
+  <div class="row">
+    <button id="run" type="button" disabled>변환 시작</button>
+    <button id="retry" type="button" class="sub" disabled>실패한 파일만 다시</button>
+  </div>
+
+  <div class="card" id="progressCard" hidden>
+    <div id="status">대기 중</div>
+    <progress id="bar" max="100" value="0"></progress>
+  </div>
+
+  <h2>결과</h2>
+  <div id="results"></div>
+
+  <div class="notice">AI 앱에 붙여넣기 전에 해당 서비스의 대화 보관·학습 설정을 확인하세요. 전사문에는 이름·전화번호 등이 들어 있을 수 있습니다.</div>
+  </section>
+
+  <div id="print-area"></div>
+
+  <script type="module" src="app.js"></script>
+  <script type="module" src="ledger-ui.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  </script>
+</body>
+</html>

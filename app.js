@@ -1,0 +1,304 @@
+import { decodeTo16kMono } from "./audio.js";
+import { parseRecordingFilename, toInputValue, partsFromTimestamp } from "./filename.js";
+import { buildPrompt } from "./prompt.js";
+import { parseSchedules } from "./parse-schedule.js";
+import { buildGcalUrl } from "./gcal.js";
+import { maskSensitive } from "./mask.js";
+import { fmtDateTime, fmtDate, parseInputValue } from "./datecalc.js";
+import { buildStructuredPrompt, parseAiResult, aiEventToCandidate } from "./ai-result.js";
+import { saveToLedger } from "./ledger-apply.js";
+import { buildIcs } from "./ics.js";
+import { downloadBlob } from "./export.js";
+
+const $ = (id) => document.getElementById(id);
+const LONG_FILE_S = 20 * 60;
+
+// items: { id, file, who, base, status: wait|run|done|fail, error, result }
+let items = [];
+let worker = null;
+let running = false;
+
+const fmtDur = (s) => `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초`;
+
+function newWorker() {
+  if (worker) worker.terminate();
+  worker = new Worker("./worker.js", { type: "module" });
+}
+
+$("files").addEventListener("change", (e) => {
+  items = [...e.target.files].map((file, i) => {
+    const parsed = parseRecordingFilename(file.name);
+    const parts = parsed.dt || partsFromTimestamp(file.lastModified);
+    return {
+      id: i,
+      file,
+      kind: parsed.kind,
+      who: parsed.who,
+      base: toInputValue(parts),
+      baseFrom: parsed.dt ? "파일명" : "수정일(확인 필요)",
+      status: "wait",
+    };
+  });
+  renderList();
+});
+
+function renderList() {
+  const el = $("list");
+  if (!items.length) { el.textContent = "선택된 파일이 없습니다."; $("run").disabled = true; $("retry").disabled = true; return; }
+  el.replaceChildren(...items.map((it) => {
+    const d = document.createElement("div");
+    d.className = "card";
+    const stText = { wait: "대기", run: "처리 중", done: "완료", fail: "실패" }[it.status];
+    const stCls = it.status === "done" ? "st-done" : it.status === "fail" ? "st-fail" : "";
+    d.innerHTML = `
+      <div><strong></strong> <span class="${stCls}">${stText}</span></div>
+      <div class="muted fsize"></div>
+      <label>종류</label>
+      <select class="kind">
+        <option value="call"${it.kind === "call" ? " selected" : ""}>통화 녹음</option>
+        <option value="memo"${it.kind === "memo" ? " selected" : ""}>일반 녹음 (회의·강의·메모 등)</option>
+      </select>
+      <label>기준 일시 (${it.baseFrom})</label>
+      <input type="datetime-local" class="base" value="${it.base}" />
+      ${it.error ? `<div class="st-fail err"></div>` : ""}`;
+    d.querySelector("strong").textContent = it.file.name;
+    d.querySelector(".fsize").textContent = `${(it.file.size / 1024 / 1024).toFixed(1)} MB`;
+    if (it.error) d.querySelector(".err").textContent = it.error;
+    d.querySelector(".base").addEventListener("change", (ev) => { it.base = ev.target.value; it.baseFrom = "직접 입력"; });
+    d.querySelector(".kind").addEventListener("change", (ev) => { it.kind = ev.target.value; });
+    return d;
+  }));
+  $("run").disabled = running || !items.some((i) => i.status === "wait");
+  $("retry").disabled = running || !items.some((i) => i.status === "fail");
+}
+
+function setStatus(text, pct) {
+  $("progressCard").hidden = false;
+  $("status").textContent = text;
+  if (pct != null) $("bar").value = pct;
+}
+
+function transcribeInWorker(payload, label) {
+  return new Promise((resolve, reject) => {
+    worker.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === "download") setStatus(`${label} 모델 내려받는 중… ${Math.round(m.progress)}%`, m.progress);
+      else if (m.type === "info") setStatus(m.message);
+      else if (m.type === "stage" && m.stage === "loading") setStatus(`${label} 모델 준비 중…`, 0);
+      else if (m.type === "stage" && m.stage === "transcribing") setStatus(`${label} 변환 중 (${m.device})`, 0);
+      else if (m.type === "chunk") setStatus(`${label} 변환 중 ${m.done}/${m.total} 구간`, (m.done / m.total) * 100);
+      else if (m.type === "done") resolve(m);
+      else if (m.type === "error") reject(new Error(m.message));
+    };
+    worker.onerror = (e) => reject(new Error(e.message || "워커 오류"));
+    worker.postMessage(payload, [payload.pcm.buffer]);
+  });
+}
+
+async function processQueue(targetStatuses) {
+  if (running) return;
+  running = true;
+  const todo = items.filter((i) => targetStatuses.includes(i.status));
+  if (!worker) newWorker();
+  for (const it of todo) {
+    it.status = "run"; it.error = ""; renderList();
+    const label = `[${it.file.name}]`;
+    try {
+      setStatus(`${label} 오디오 디코딩 중…`, 0);
+      const { pcm, duration } = await decodeTo16kMono(it.file);
+      if (duration > LONG_FILE_S) setStatus(`${label} ${fmtDur(duration)} 분량: 오래 걸리거나 메모리가 부족할 수 있습니다.`);
+      const res = await transcribeInWorker(
+        { model: $("model").value, wantGpu: $("gpu").checked, pcm, duration },
+        label,
+      );
+      it.status = "done";
+      it.result = { ...res, duration };
+      addResult(it);
+      if (duration > LONG_FILE_S) newWorker(); // 긴 파일 뒤에는 메모리를 비운다
+    } catch (err) {
+      it.status = "fail";
+      it.error = String(err.message || err);
+      newWorker(); // 실패 뒤에는 깨끗한 워커로
+    }
+    renderList();
+  }
+  running = false;
+  setStatus("모두 처리했습니다.", 100);
+  renderList();
+}
+
+$("run").addEventListener("click", () => processQueue(["wait"]));
+$("retry").addEventListener("click", () => processQueue(["fail"]));
+
+export function addResult(it) {
+  const r = it.result;
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `
+    <strong></strong>
+    <div class="muted"></div>
+    <label>전사 결과 (수정 가능)</label>
+    <textarea></textarea>
+    <label><input type="checkbox" class="mask" checked /> 복사할 때 전화번호·계좌번호 형식 가리기 (한글로 적힌 번호는 못 가립니다)</label>
+    <div class="row">
+      <button type="button" class="copyStructured">대장용 구조화 프롬프트 복사</button>
+      <button type="button" class="copyPrompt sub"></button>
+      <button type="button" class="copy sub">전사문만 복사</button>
+      <button type="button" class="export sub">파일로 저장(.md)</button>
+    </div>
+    <h3 style="font-size:1rem;margin:16px 0 4px">대장에 정리하기</h3>
+    <div class="muted">① 위 "대장용 구조화 프롬프트 복사" → ② AI 앱에 붙여넣기 → ③ AI가 낸 답변(JSON)을 복사해 아래에 붙여넣기 → ④ "대장에 반영"</div>
+    <textarea class="aiPaste" style="min-height:90px" placeholder="여기에 AI 답변을 붙여넣으세요"></textarea>
+    <div class="row">
+      <button type="button" class="applyAi">AI 답변을 대장에 반영</button>
+      <button type="button" class="addLedger sub">요약 없이 대장에만 추가</button>
+    </div>
+    <div class="aiMsg muted" style="margin-top:6px"></div>
+    <h3 style="font-size:1rem;margin:16px 0 4px">일정 후보</h3>
+    <div class="muted evNote">자동 등록되지 않습니다. 내용을 확인·수정한 뒤 "구글 캘린더에 추가"를 누르거나, 체크한 일정을 .ics 파일 하나로 저장해 한 번에 가져오세요.</div>
+    <div class="events"></div>
+    <div class="row">
+      <button type="button" class="sub refind">전사문 수정 후 일정 다시 찾기</button>
+      <button type="button" class="sub icsBtn">체크한 일정 .ics 저장</button>
+    </div>`;
+  card.querySelector("strong").textContent = `${it.kind === "call" ? "통화" : "일반"} · ${it.who ? it.who + " · " : ""}${it.file.name}`;
+  card.querySelector(".copyPrompt").textContent = `자유 요약 프롬프트 복사 (${it.kind === "call" ? "통화" : "일반 녹음"})`;
+  card.querySelector(".muted").textContent =
+    `길이 ${fmtDur(r.duration)} · 모델 ${$("model").value} · ${r.device} · 모델 준비 ${(r.loadMs / 1000).toFixed(1)}초 · 변환 ${(r.transcribeMs / 1000).toFixed(1)}초 (실시간의 ${(r.transcribeMs / 1000 / r.duration).toFixed(2)}배)` +
+    (r.gpuNote ? ` · ※ ${r.gpuNote}` : "");
+  const ta = card.querySelector("textarea");
+  ta.value = r.text.trim();
+  // 클립보드 접근이 막히면 전사문을 건드리지 않고 별도 상자에 내용을 띄워 직접 복사하게 한다.
+  const copy = async (text) => {
+    try { await navigator.clipboard.writeText(text); alert("복사했습니다."); }
+    catch {
+      let fb = card.querySelector(".fallback");
+      if (!fb) {
+        fb = document.createElement("textarea");
+        fb.className = "fallback"; fb.readOnly = true;
+        card.querySelector(".row").after(fb);
+      }
+      fb.value = text; fb.select();
+      alert("자동 복사에 실패했습니다. 아래 상자의 글자를 직접 복사하세요.");
+    }
+  };
+  const maskOn = () => card.querySelector(".mask").checked;
+  const safe = (t) => (maskOn() ? maskSensitive(t) : t);
+  const exportMd = () => {
+    const kindLabel = it.kind === "call" ? "통화 녹음" : "일반 녹음";
+    const md = [
+      `# ${kindLabel}${it.who ? " - " + it.who : ""}`,
+      "",
+      `- 파일: ${it.file.name}`,
+      `- 기준 일시: ${it.base.replace("T", " ")}`,
+      `- 길이: ${fmtDur(r.duration)}`,
+      "",
+      "## 전사문",
+      "",
+      safe(ta.value).trim(),
+      "",
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([md], { type: "text/markdown;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = it.file.name.replace(/\.[^.]+$/, "") + ".md";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  card.querySelector(".export").addEventListener("click", exportMd);
+  card.querySelector(".copy").addEventListener("click", () => copy(safe(ta.value)));
+  card.querySelector(".copyPrompt").addEventListener("click", () =>
+    copy(buildPrompt({ kind: it.kind, who: it.who, base: it.base, text: safe(ta.value) })));
+
+  card.querySelector(".copyStructured").addEventListener("click", () =>
+    copy(buildStructuredPrompt({ kind: it.kind, who: it.who, base: it.base, text: safe(ta.value) })));
+
+  const evBox = card.querySelector(".events");
+  const refind = () => renderEvents(evBox, parseSchedules(ta.value, parseInputValue(it.base)), ta, it);
+  card.querySelector(".refind").addEventListener("click", refind);
+  refind();
+
+  // ---- 대장 반영 ----
+  const msg = card.querySelector(".aiMsg");
+  const showSaved = (created, extra = "") => {
+    msg.innerHTML = "";
+    msg.append(`${created ? "대장에 새로 추가했습니다." : "이미 있던 기록에 반영했습니다."}${extra} `);
+    const go = document.createElement("button");
+    go.type = "button"; go.className = "sub"; go.textContent = "대장 보기";
+    go.addEventListener("click", () => $("tabLedgerBtn").click());
+    msg.append(go);
+  };
+  const ledgerArgs = (ai) => ({
+    file: { name: it.file.name, size: it.file.size, lastModified: it.file.lastModified },
+    kind: it.kind, base: it.base, duration: r.duration, ai,
+  });
+  card.querySelector(".applyAi").addEventListener("click", async () => {
+    let ai;
+    try { ai = parseAiResult(card.querySelector(".aiPaste").value); }
+    catch (err) { msg.textContent = err.message; return; }
+    try {
+      const { created } = await saveToLedger(ledgerArgs(ai));
+      if (ai.events.length) {
+        renderEvents(evBox, ai.events.map(aiEventToCandidate), ta, it);
+        card.querySelector(".evNote").textContent = `AI가 정리한 일정입니다(${ai.events.length}건). 내용을 확인한 뒤 등록하세요.`;
+      }
+      showSaved(created, ai.events.length ? ` 일정 ${ai.events.length}건을 아래에 표시했습니다.` : "");
+    } catch (err) { msg.textContent = "대장 저장에 실패했습니다: " + err.message; }
+  });
+  card.querySelector(".addLedger").addEventListener("click", async () => {
+    try { const { created } = await saveToLedger(ledgerArgs({})); showSaved(created); }
+    catch (err) { msg.textContent = "대장 저장에 실패했습니다: " + err.message; }
+  });
+
+  // ---- 일정 .ics ----
+  card.querySelector(".icsBtn").addEventListener("click", () => {
+    const evs = [...evBox.children].filter((c) => c.__get).map((c) => c.__get()).filter((e) => e.included);
+    if (!evs.length) { alert("체크한 일정이 없습니다. 일정 카드의 '.ics에 포함'을 체크하세요."); return; }
+    downloadBlob(buildIcs(evs), `일정_${it.file.name.replace(/\.[^.]+$/, "")}.ics`, "text/calendar;charset=utf-8");
+  });
+  $("results").prepend(card);
+}
+
+function renderEvents(box, events, ta, it) {
+  if (!events.length) { box.innerHTML = '<div class="muted" style="margin:8px 0">찾은 일정 후보가 없습니다.</div>'; return; }
+  box.replaceChildren(...events.map((ev) => {
+    const el = document.createElement("div");
+    el.className = "card";
+    const startStr = ev.start ? fmtDateTime(ev.start) : `${fmtDate(ev.date)}T00:00`;
+    const endStr = ev.end ? fmtDateTime(ev.end) : startStr;
+    el.innerHTML = `
+      <div class="badge"></div>
+      <div class="muted src"></div>
+      <div class="notes st-fail" style="font-size:.85rem"></div>
+      <label>제목</label><input type="text" class="t" />
+      <label><input type="checkbox" class="allday" /> 종일 일정</label>
+      <label><input type="checkbox" class="inc" /> .ics 파일에 포함</label>
+      <label>시작</label><input type="datetime-local" class="s" />
+      <label class="elabel">종료</label><input type="datetime-local" class="e" />
+      <label>장소</label><input type="text" class="loc" />
+      <div class="row"><a class="link" target="_blank" rel="noopener noreferrer"><button type="button">구글 캘린더에 추가</button></a></div>`;
+    el.querySelector(".badge").textContent = ev.confidence === "low" ? "⚠ 확인 필요" : "✓ 비교적 명확";
+    el.querySelector(".src").textContent = `근거: ${ev.source}`;
+    el.querySelector(".notes").textContent = ev.notes.join(" ");
+    const q = (s) => el.querySelector(s);
+    q(".t").value = ev.title; q(".allday").checked = ev.allDay;
+    q(".inc").checked = ev.confidence === "high"; // 확인 필요 일정은 기본 제외(직접 체크해야 포함)
+    q(".s").value = startStr; q(".e").value = endStr; q(".loc").value = ev.location;
+    el.__get = () => ({
+      title: q(".t").value, start: q(".s").value, end: q(".e").value, allDay: q(".allday").checked,
+      location: q(".loc").value, details: ev.source, included: q(".inc").checked,
+    });
+    const update = () => {
+      const all = q(".allday").checked;
+      q(".e").hidden = all; q(".elabel").hidden = all;
+      if (!q(".s").value) return;
+      q(".link").href = buildGcalUrl({
+        title: q(".t").value, start: q(".s").value, end: q(".e").value || q(".s").value,
+        allDay: all, details: ev.source, location: q(".loc").value,
+      });
+    };
+    el.querySelectorAll("input").forEach((i) => i.addEventListener("input", update));
+    update();
+    return el;
+  }));
+}
